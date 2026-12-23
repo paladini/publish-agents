@@ -69,12 +69,21 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ matrix.registry == 'npm' && secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
           FLAGS: ${{ matrix.flags }}
+          REGISTRY: ${{ matrix.registry }}
         run: |
           set -euo pipefail
+          is_published() {
+            if [ "$REGISTRY" = npm ]; then
+              # Public read: must not depend on the publish token being valid.
+              curl -fsS -o /dev/null "https://registry.npmjs.org/$1/$2" 2>/dev/null
+            else
+              [ "$(npm view "$1@$2" version 2>/dev/null || true)" = "$2" ]
+            fi
+          }
           for dir in $PACKAGES; do
             name=$(node -p "require('./packages/$dir/package.json').name")
             version=$(node -p "require('./packages/$dir/package.json').version")
-            if [ "$(npm view "$name@$version" version 2>/dev/null || true)" = "$version" ]; then
+            if is_published "$name" "$version"; then
               echo "$name@$version is already published, skipping"
               continue
             fi
