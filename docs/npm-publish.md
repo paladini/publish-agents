@@ -4,7 +4,7 @@ Os três pacotes estão prontos para publicação:
 
 | Pacote | Versão |
 |--------|--------|
-| `@paladini/medium-publisher-mcp` | 0.2.1 |
+| `@paladini/medium-publisher-mcp` | 1.0.0-beta.1 (tag `beta`) |
 | `@paladini/tabnews-publisher-mcp` | 0.1.0 |
 | `@paladini/linkedin-publisher-mcp` | 0.1.0 |
 
@@ -43,14 +43,13 @@ npm publish --workspace=@paladini/linkedin-publisher-mcp --access public
 ## Publicar via GitHub Actions
 
 1. Configure `NPM_TOKEN` em **Settings → Secrets → Actions**
-2. Crie e push uma tag:
+2. Publique um pacote (npm e GitHub Packages):
 
 ```powershell
-git tag v0.3.0
-git push origin v0.3.0
+gh workflow run release.yml --ref master -f package=medium-publisher
 ```
 
-O workflow `.github/workflows/release.yml` publica os três pacotes no npm e no GitHub Packages.
+O workflow `.github/workflows/release.yml` roda os testes, pula versões que já existem e usa a tag `beta` para pré-releases (`1.0.0-beta.1`). Um push de tag `v*` publica todos os pacotes com versão nova e cria a release no GitHub.
 
 ## Instalar após publicação
 

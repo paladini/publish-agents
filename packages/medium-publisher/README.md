@@ -10,6 +10,8 @@ Save as draft, publish or **schedule** DEV.to articles and local Markdown on Med
 
 ---
 
+> **1.0 is in beta.** This page describes `1.0.0-beta.1`: install it with `@beta`. Without the tag you get 0.2.3, where `publish-devto` **publishes live by default**.
+
 ## Why this exists
 
 Medium has no stable public write API for personal accounts. Importing a URL is easy; importing a **technical tutorial without corrupting code blocks, headings, and lists** is not.
@@ -44,7 +46,7 @@ This package:
 ## Quick start
 
 ```bash
-npm install -g @paladini/medium-publisher-mcp
+npm install -g @paladini/medium-publisher-mcp@beta
 medium-publisher login
 medium-publisher publish-devto --url "https://dev.to/you/your-post"                      # draft
 medium-publisher publish-devto --url "https://dev.to/you/your-post" --publish            # live now
@@ -84,7 +86,7 @@ With `--json`:
 ### npm (recommended)
 
 ```bash
-npm install -g @paladini/medium-publisher-mcp
+npm install -g @paladini/medium-publisher-mcp@beta
 ```
 
 Binaries: `medium-publisher` (CLI) · `medium-publisher-mcp` (MCP server)
@@ -104,7 +106,7 @@ medium-publisher login
 ### GitHub Packages
 
 ```bash
-npm install -g @paladini/medium-publisher-mcp --registry=https://npm.pkg.github.com
+npm install -g @paladini/medium-publisher-mcp@beta --@paladini:registry=https://npm.pkg.github.com
 ```
 
 Requires a GitHub PAT with `read:packages` in your `~/.npmrc`.

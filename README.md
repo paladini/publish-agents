@@ -7,7 +7,7 @@ Reusable **publication agents** for AI-assisted cross-posting — browser automa
 ## Quick start
 
 ```powershell
-npm install -g @paladini/medium-publisher-mcp
+npm install -g @paladini/medium-publisher-mcp@beta
 medium-publisher login
 ```
 

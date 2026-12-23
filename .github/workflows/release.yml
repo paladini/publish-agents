@@ -1,10 +1,29 @@
 name: Release & Publish
 
+# Publishes every selected package whose version is not on the registry yet.
+# Pre-releases (1.0.0-beta.1) get the "beta" dist-tag, so "latest" never moves by accident.
+
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      package:
+        description: Package to publish
+        type: choice
+        default: medium-publisher
+        options:
+          - medium-publisher
+          - tabnews-publisher
+          - linkedin-publisher
+          - all
+
+permissions:
+  contents: read
+
+env:
+  PACKAGES: ${{ (github.event_name == 'push' || inputs.package == 'all') && 'medium-publisher tabnews-publisher linkedin-publisher' || inputs.package }}
 
 jobs:
   build:
@@ -15,64 +34,64 @@ jobs:
         with:
           node-version: 20
       - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -w @paladini/medium-publisher-mcp
       - run: npm run build
 
-  publish-npm:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          registry-url: 'https://registry.npmjs.org'
-      - run: npm ci
-      - run: npm run build
-      - name: Publish to NPM Registry
-        continue-on-error: true
-        run: |
-          npm publish --workspace=@paladini/medium-publisher-mcp --access public
-          npm publish --workspace=@paladini/tabnews-publisher-mcp --access public
-          npm publish --workspace=@paladini/linkedin-publisher-mcp --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-  publish-github-packages:
+  publish:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      id-token: write # npm provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - registry: npm
+            url: https://registry.npmjs.org
+            flags: --access public --provenance
+          - registry: github-packages
+            url: https://npm.pkg.github.com
+            flags: ''
+    name: publish (${{ matrix.registry }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          registry-url: 'https://npm.pkg.github.com'
+          registry-url: ${{ matrix.url }}
           scope: '@paladini'
       - run: npm ci
       - run: npm run build
-      - name: Publish to GitHub Packages
-        run: |
-          npm publish --workspace=@paladini/medium-publisher-mcp
-          npm publish --workspace=@paladini/tabnews-publisher-mcp
-          npm publish --workspace=@paladini/linkedin-publisher-mcp
+      - name: Publish new versions
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ matrix.registry == 'npm' && secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+          FLAGS: ${{ matrix.flags }}
+        run: |
+          set -euo pipefail
+          for dir in $PACKAGES; do
+            name=$(node -p "require('./packages/$dir/package.json').name")
+            version=$(node -p "require('./packages/$dir/package.json').version")
+            if [ "$(npm view "$name@$version" version 2>/dev/null || true)" = "$version" ]; then
+              echo "$name@$version is already published, skipping"
+              continue
+            fi
+            case "$version" in *-*) tag=beta ;; *) tag=latest ;; esac
+            npm publish --workspace="$name" --tag "$tag" $FLAGS
+          done
 
   release:
-    needs: [publish-github-packages]
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           body_path: CHANGELOG.md
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
