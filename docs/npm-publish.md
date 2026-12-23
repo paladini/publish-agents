@@ -21,35 +21,25 @@ npm login
 npm whoami
 ```
 
-3. **Token para CI** (GitHub Actions):
-   - Crie em https://www.npmjs.com/settings/~tokens → **Automation**
-   - Adicione como secret `NPM_TOKEN` no repo GitHub
+## Publicar no npm (sempre local)
 
-## Publicar localmente
+O npm não é publicado pelo GitHub Actions, para não gastar a cota da conta. Suba a versão no `package.json` do pacote e rode, na raiz do repositório:
 
 ```powershell
-cd D:\code\publish-agents
-npm run publish:npm
+npm run publish:medium
 ```
 
-Ou pacote a pacote:
+Também existem `publish:tabnews` e `publish:linkedin`. O build roda antes automaticamente.
 
-```powershell
-npm publish --workspace=@paladini/medium-publisher-mcp --access public
-npm publish --workspace=@paladini/tabnews-publisher-mcp --access public
-npm publish --workspace=@paladini/linkedin-publisher-mcp --access public
-```
+**Pré-releases:** `packages/medium-publisher/package.json` tem `publishConfig.tag: "beta"`, para uma beta nunca virar a versão padrão. Remova essa linha ao lançar a 1.0.0.
 
-## Publicar via GitHub Actions
+## Publicar no GitHub Packages (manual)
 
-1. Configure `NPM_TOKEN` em **Settings → Secrets → Actions**
-2. Publique um pacote (npm e GitHub Packages):
+Workflow disparado só à mão; pula a versão se ela já existir:
 
 ```powershell
 gh workflow run release.yml --ref master -f package=medium-publisher
 ```
-
-O workflow `.github/workflows/release.yml` roda os testes, pula versões que já existem e usa a tag `beta` para pré-releases (`1.0.0-beta.1`). Um push de tag `v*` publica todos os pacotes com versão nova e cria a release no GitHub.
 
 ## Instalar após publicação
 

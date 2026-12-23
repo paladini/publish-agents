@@ -1,12 +1,8 @@
-name: Release & Publish
+name: Publish to GitHub Packages
 
-# Publishes every selected package whose version is not on the registry yet.
-# Pre-releases (1.0.0-beta.1) get the "beta" dist-tag, so "latest" never moves by accident.
+# Manual only, to save Actions minutes. npm is published locally: see docs/npm-publish.md.
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       package:
@@ -17,90 +13,34 @@ on:
           - medium-publisher
           - tabnews-publisher
           - linkedin-publisher
-          - all
 
 permissions:
   contents: read
-
-env:
-  PACKAGES: ${{ (github.event_name == 'push' || inputs.package == 'all') && 'medium-publisher tabnews-publisher linkedin-publisher' || inputs.package }}
+  packages: write
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test -w @paladini/medium-publisher-mcp
-      - run: npm run build
-
   publish:
-    needs: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write # npm provenance
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - registry: npm
-            url: https://registry.npmjs.org
-            flags: --access public --provenance
-          - registry: github-packages
-            url: https://npm.pkg.github.com
-            flags: ''
-    name: publish (${{ matrix.registry }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          registry-url: ${{ matrix.url }}
+          registry-url: https://npm.pkg.github.com
           scope: '@paladini'
       - run: npm ci
-      - run: npm run build
-      - name: Publish new versions
+      - name: Publish if the version is new
         env:
-          NODE_AUTH_TOKEN: ${{ matrix.registry == 'npm' && secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
-          FLAGS: ${{ matrix.flags }}
-          REGISTRY: ${{ matrix.registry }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ inputs.package }}
         run: |
           set -euo pipefail
-          is_published() {
-            if [ "$REGISTRY" = npm ]; then
-              # Public read: must not depend on the publish token being valid.
-              curl -fsS -o /dev/null "https://registry.npmjs.org/$1/$2" 2>/dev/null
-            else
-              [ "$(npm view "$1@$2" version 2>/dev/null || true)" = "$2" ]
-            fi
-          }
-          for dir in $PACKAGES; do
-            name=$(node -p "require('./packages/$dir/package.json').name")
-            version=$(node -p "require('./packages/$dir/package.json').version")
-            if is_published "$name" "$version"; then
-              echo "$name@$version is already published, skipping"
-              continue
-            fi
-            case "$version" in *-*) tag=beta ;; *) tag=latest ;; esac
-            npm publish --workspace="$name" --tag "$tag" $FLAGS
-          done
-
-  release:
-    needs: publish
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          body_path: CHANGELOG.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name=$(node -p "require('./packages/$PACKAGE/package.json').name")
+          version=$(node -p "require('./packages/$PACKAGE/package.json').version")
+          if [ "$(npm view "$name@$version" version 2>/dev/null || true)" = "$version" ]; then
+            echo "$name@$version is already published, skipping"
+            exit 0
+          fi
+          case "$version" in *-*) tag=beta ;; *) tag=latest ;; esac
+          npm run build --workspace="$name"
+          npm publish --workspace="$name" --tag "$tag"
