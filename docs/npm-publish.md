@@ -31,7 +31,7 @@ npm run publish:medium
 
 Também existem `publish:tabnews` e `publish:linkedin`. O build roda antes automaticamente.
 
-**Pré-releases:** `packages/medium-publisher/package.json` tem `publishConfig.tag: "beta"`, para uma beta nunca virar a versão padrão. Remova essa linha ao lançar a 1.0.0.
+**Pré-releases:** `publish:medium` usa `--tag beta`, para uma beta nunca virar a versão padrão. Remova o `--tag beta` do script (no `package.json` da raiz) ao lançar a 1.0.0.
 
 ## Publicar no GitHub Packages (manual)
 

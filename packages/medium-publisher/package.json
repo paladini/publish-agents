@@ -58,8 +58,7 @@
   "homepage": "https://github.com/paladini/publish-agents/tree/master/packages/medium-publisher#readme",
   "publishConfig": {
     "access": "public",
-    "registry": "https://registry.npmjs.org",
-    "tag": "beta"
+    "registry": "https://registry.npmjs.org"
   },
   "keywords": [
     "mcp",
