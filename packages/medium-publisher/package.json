@@ -1,7 +1,7 @@
 {
   "name": "@paladini/medium-publisher-mcp",
-  "version": "0.2.3",
-  "description": "Publish to Medium via browser automation — DEV.to import, auto-fix formatting, MCP tools, persistent session.",
+  "version": "1.0.0-beta.1",
+  "description": "Publish or schedule stories on Medium from DEV.to or Markdown — covers, clean formatting, SEO metadata, verified results. CLI and MCP server.",
   "type": "module",
   "bin": {
     "medium-publisher-mcp": "dist/mcp-server.js",
@@ -12,7 +12,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsup",
@@ -24,6 +25,7 @@
     "postinstall": "patchright install chromium || true"
   },
   "dependencies": {
+    "marked": "^15.0.12",
     "patchright": "^1.52.0"
   },
   "devDependencies": {
@@ -45,11 +47,19 @@
   "bugs": {
     "url": "https://github.com/paladini/publish-agents/issues"
   },
-  "homepage": "https://github.com/paladini/publish-agents/tree/main/packages/medium-publisher#readme",
+  "homepage": "https://github.com/paladini/publish-agents/tree/master/packages/medium-publisher#readme",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
   },
-  "keywords": ["medium", "devto", "cross-post", "mcp", "patchright", "browser-automation", "publisher"],
+  "keywords": [
+    "medium",
+    "devto",
+    "cross-post",
+    "mcp",
+    "patchright",
+    "browser-automation",
+    "publisher"
+  ],
   "author": "Fernando Paladini"
 }

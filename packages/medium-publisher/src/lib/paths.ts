@@ -2,16 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const APP_DIR = path.join(
-  process.env.MEDIUM_PUBLISHER_HOME ??
+export function appDir(): string {
+  const dir =
+    process.env.MEDIUM_PUBLISHER_HOME ??
     (process.platform === 'win32'
       ? path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'medium-publisher')
-      : path.join(os.homedir(), '.local', 'share', 'medium-publisher')),
-);
-
-export function appDir(): string {
-  fs.mkdirSync(APP_DIR, { recursive: true });
-  return APP_DIR;
+      : path.join(os.homedir(), '.local', 'share', 'medium-publisher'));
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 export function configPath(): string {

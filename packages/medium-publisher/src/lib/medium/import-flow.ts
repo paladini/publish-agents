@@ -2,7 +2,6 @@ import type { Locator, Page } from 'patchright';
 import { firstVisible } from '../browser.js';
 import { TimeoutError } from '../output.js';
 import { isStoryEditorUrl, waitForStoryEditor } from './editor-utils.js';
-import { fillPublishDialog, type PublishMetadata } from './story-metadata.js';
 import { MEDIUM_URLS, SELECTORS } from './selectors.js';
 
 async function waitForImportPage(page: Page): Promise<void> {
@@ -66,74 +65,31 @@ export async function waitForImportPreview(page: Page, timeoutMs: number): Promi
 }
 
 export async function openImportedDraft(page: Page): Promise<void> {
-  if (isStoryEditorUrl(page.url())) {
-    await waitForStoryEditor(page);
-    return;
-  }
+  const editUrl = isStoryEditorUrl(page.url()) ? page.url() : undefined;
 
-  // After import, Medium shows a preview with "See your story" — open the editor from there.
-  const seeStoryLink = page.getByRole('link', { name: /see your story/i });
-  if ((await seeStoryLink.count()) > 0) {
-    await seeStoryLink.first().click();
-    await page.waitForLoadState('domcontentloaded');
-    if (isStoryEditorUrl(page.url())) {
-      await waitForStoryEditor(page);
-      return;
+  // Medium changes the URL to /p/<id>/edit before this modal is dismissed.
+  // The editor is not interactive until the user clicks "See your story".
+  const seeStory = await firstVisible(page, SELECTORS.seeYourStory);
+  if (seeStory) {
+    await seeStory.click();
+    await page.waitForLoadState('domcontentloaded').catch(() => undefined);
+
+    // The click may route through /p/import-story. Return to the stable draft URL
+    // captured before the click so callers can save and report the real draft.
+    if (editUrl && !isStoryEditorUrl(page.url())) {
+      await page.goto(editUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     }
   }
 
   await waitForStoryEditor(page);
 }
 
-export async function setCanonicalIfNeeded(page: Page, canonical: string | undefined): Promise<void> {
-  if (!canonical) return;
-  const settings = page.getByRole('button', { name: /story settings|settings|more/i }).first();
-  if ((await settings.count()) === 0) return;
-  void canonical;
-}
-
-async function dismissOverlays(page: Page): Promise<void> {
-  for (let i = 0; i < 3; i++) {
-    await page.keyboard.press('Escape').catch(() => undefined);
-    await page.waitForTimeout(150);
-  }
-}
-
-export async function clickPublish(page: Page, metadata?: PublishMetadata): Promise<void> {
-  await dismissOverlays(page);
-
-  const publish =
-    (await firstVisible(page, SELECTORS.publishButton)) ??
-    page.getByRole('button', { name: /^publish$/i }).first();
-  await publish.click({ force: true });
-  await page.waitForTimeout(800);
-
-  if (metadata) {
-    await fillPublishDialog(page, metadata);
-    await page.waitForTimeout(400);
-  }
-
-  const confirm =
-    (await firstVisible(page, SELECTORS.publishConfirm)) ??
-    page.getByRole('button', { name: /publish now|publish and send/i }).first();
-  if ((await confirm.count()) > 0 && (await confirm.isVisible())) {
-    await confirm.click();
-  }
-
-  await page
-    .waitForURL(/medium\.com\/(p\/[a-f0-9-]+|@[^/]+\/[a-f0-9-]+)/i, { timeout: 60_000 })
-    .catch(() => undefined);
-  await page.waitForLoadState('domcontentloaded', { timeout: 60_000 }).catch(() => undefined);
-}
-
 export async function runImportOnPage(
   page: Page,
   url: string,
   importTimeoutMs: number,
-  canonical?: string,
 ): Promise<void> {
   await fillImportUrl(page, url);
   await waitForImportPreview(page, importTimeoutMs);
   await openImportedDraft(page);
-  await setCanonicalIfNeeded(page, canonical ?? url);
 }

@@ -26,6 +26,8 @@ export type MediumPublisherConfig = {
   browserChannel?: BrowserChannel;
   /** Override profile path; empty = auto-detect */
   userDataDir?: string;
+  /** IANA timezone for --schedule-at when none is given; empty = system timezone */
+  timezone?: string;
   /** CDP endpoint for --browser cdp */
   cdpUrl?: string;
 };
@@ -40,6 +42,7 @@ const DEFAULTS: Required<MediumPublisherConfig> = {
   browserMode: 'system-profile',
   browserChannel: 'chrome',
   userDataDir: '',
+  timezone: '',
   cdpUrl: 'http://127.0.0.1:9222',
 };
 

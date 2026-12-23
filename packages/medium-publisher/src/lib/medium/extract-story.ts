@@ -28,10 +28,12 @@ export type StoryBlock = {
 
 export type StoryExtractFlagCode =
   | 'empty_code_block'
+  | 'empty_heading'
   | 'adjacent_code_blocks'
   | 'raw_markdown_heading'
   | 'raw_markdown_fence'
-  | 'empty_paragraph';
+  | 'empty_paragraph'
+  | 'empty_quote';
 
 export type StoryExtractFlag = {
   code: StoryExtractFlagCode;
@@ -59,11 +61,15 @@ export type ExtractResult = {
   error?: string;
 };
 
-function classifyBlock(className: string, tagName: string): StoryBlockType {
+export function classifyBlock(className: string, tagName: string): StoryBlockType {
   const cls = className.toLowerCase();
   if (cls.includes('graf--title') || tagName === 'h1') return 'title';
-  if (cls.includes('graf--h2') || tagName === 'h2') return 'heading2';
-  if (cls.includes('graf--h3') || tagName === 'h3') return 'heading3';
+  if (cls.includes('graf--h2') || cls.includes('graf--h3') || tagName === 'h2') {
+    return 'heading2';
+  }
+  if (cls.includes('graf--h4') || tagName === 'h4' || (tagName === 'h3' && !cls.includes('graf--h3'))) {
+    return 'heading3';
+  }
   if (cls.includes('graf--pre') || tagName === 'pre') return 'code';
   if (cls.includes('graf--ul') || cls.includes('graf--ol') || tagName === 'ul' || tagName === 'ol')
     return 'list';
@@ -73,7 +79,7 @@ function classifyBlock(className: string, tagName: string): StoryBlockType {
   return 'unknown';
 }
 
-function detectFlags(blocks: StoryBlock[]): StoryExtractFlag[] {
+export function detectFlags(blocks: StoryBlock[]): StoryExtractFlag[] {
   const flags: StoryExtractFlag[] = [];
 
   for (const block of blocks) {
@@ -85,10 +91,26 @@ function detectFlags(blocks: StoryBlock[]): StoryExtractFlag[] {
       });
     }
     if (block.type === 'paragraph' && !block.text.trim()) {
+      const firstBody = blocks.find((candidate) => candidate.type !== 'title');
+      if (firstBody === block) continue;
       flags.push({
         code: 'empty_paragraph',
         blockIndex: block.index,
         message: `Empty paragraph at index ${block.index}`,
+      });
+    }
+    if ((block.type === 'heading2' || block.type === 'heading3') && !block.text.trim()) {
+      flags.push({
+        code: 'empty_heading',
+        blockIndex: block.index,
+        message: `Empty heading at index ${block.index}`,
+      });
+    }
+    if (block.type === 'quote' && !block.text.trim()) {
+      flags.push({
+        code: 'empty_quote',
+        blockIndex: block.index,
+        message: `Empty quote at index ${block.index}`,
       });
     }
     if (block.type !== 'code' && /^#{1,6}\s+\S/.test(block.text)) {
@@ -132,7 +154,7 @@ export async function extractStoryFromPage(page: Page): Promise<StoryExtract> {
       className: el.className ?? '',
       tagName: el.tagName.toLowerCase(),
       text: ((el.tagName.toLowerCase() === 'pre'
-        ? el.querySelector('.pre--content')?.textContent
+        ? (el.querySelector('.pre--content') as HTMLElement | null)?.innerText
         : el.textContent) ?? '').replace(/\u00a0/g, ' ').trim(),
       lang: el.querySelector('code')?.getAttribute('data-lang') ?? undefined,
     }));

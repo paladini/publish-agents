@@ -8,7 +8,9 @@ Medium has **no stable public write API**. The supported path is:
 
 1. Publish on DEV.to (REST API via `user-devto` MCP).
 2. Import the public DEV.to URL into Medium’s official **Import story** tool.
-3. Review and fix formatting in Medium’s editor (import is lossy for markdown/code).
+3. Rebuild the body from the source Markdown, because the import is lossy.
+
+**`publish-devto` / `medium_publish_from_devto` does all of this**, including publishing and scheduling. The step-by-step commands below are for repairs and for pages that are not on DEV.to.
 
 Authentication uses **saved browser cookies** (`storageState.json`), not API keys.
 
@@ -90,6 +92,8 @@ Import often causes:
 
 Compare against DEV.to `body_markdown` (ground truth).
 
+The one-shot `publish-devto` / `medium_publish_from_devto` flow does not depend on this review: it replaces the imported body with blocks generated from `body_markdown`, reloads the draft and compares title, headings, code, lists, links, images and word count. A draft that differs is never published.
+
 ### 5. Apply fixes
 
 ```bash
@@ -121,11 +125,14 @@ Before publish:
 
 ### 7. Publish (opt-in)
 
-Default: **stop at draft**. Publish only when explicitly requested:
+Default: **stop at draft**. Publish or schedule only when explicitly requested:
 
 ```bash
-npm run medium -- import --url "https://dev.to/..." --publish --json
+medium-publisher publish-devto --url "https://dev.to/..." --publish
+medium-publisher publish-devto --url "https://dev.to/..." --schedule-at 2027-01-15T18:00 --timezone America/Sao_Paulo
 ```
+
+Success means the public page (or the Scheduled tab) was checked. If verification fails, **do not run it again**: use `list-stories` first.
 
 ## Draft save behavior
 
@@ -141,14 +148,31 @@ During `publish-devto` / `medium_publish_from_devto`, the pipeline reads extra f
 
 | DEV.to field | Medium destination |
 |---|---|
-| `title` | Story title (editor) + publish preview title |
-| `description` | SEO subtitle (~140 chars) in the publish dialog |
+| `title` | Story title (editor) + publish preview title (≤100 chars) |
+| `description` | SEO subtitle (~140 chars) in the publish dialog; if truncated with `...`, rewrite from the introduction |
 | `tag_list` | Up to 5 topics in the publish dialog |
-| `cover_image` / `social_image` | Hero image — waited for after import (Medium may fetch OG async) |
+| `cover_image` / `social_image` | Cover, uploaded from the original asset, with the title as alt text |
 
 The JSON result includes `details.subtitle`, `details.tags`, `details.title_set`, and `details.hero_image` when useful for verification.
 
 “Saved as draft” is returned only after autosave is confirmed — not immediately after clicking Import.
+
+### Cover image
+
+The importer often leaves the cover as an empty broken figure (`figure.graf--figure` with `data-external-src`, empty or `data:` `src`), and it fills title/cover/body asynchronously. The package (`cover-image.ts`) therefore does this:
+
+1. Use the original DEV.to asset (`cover_image`, fallback `social_image`). For `https://media2.dev.to/dynamic/image/...https%3A%2F%2F...`, URL-decode the embedded original URL: the proxy returns WebP/AVIF to browsers, which Medium's uploader rejects. Accept only PNG/JPEG/GIF (magic bytes), max 25 MB.
+2. After the draft settles, click the empty paragraph between title and first figure/body block, open the inline `+` menu (`button[data-action="inline-menu"]` / `[data-testid="editorAddButton"]`), then trigger `button[data-action="inline-menu-image"]` with `el.click()` and catch the `filechooser`. Pass `{ name, mimeType, buffer }` to upload through Medium's CDN. Synthetic image paste does not attach a persisted `data-image-id`.
+3. Wait for a loaded hero (`naturalWidth > 0`, figure height > 0) and `data-image-id`; confirm Medium's own `Saving` → `Saved` cycle after the upload (short quiet period). Remove broken placeholder figures (click + Backspace, wait for 2xx `/deltas` or `Saved`).
+4. Set ALT to the article title: hero figure → `button[data-action="alt"]` → `.js-textAreaEditor` → `button[data-action="overlay-submit"]`; wait for `alt` and autosave confirmation.
+5. Reload and require the same `data-image-id` and ALT. On resume with a valid hero, wait for its bitmap to load and reuse it without uploading a second cover. If download/upload fails after 2 attempts, record `cover image was not uploaded (...); continuing without cover` and continue without cover; never create a second draft.
+
+### Autosave and title persistence
+
+- A residual `Saved` label from the importer is not proof that a new title or pasted block was saved. Confirm each edit by its own `Saving` → `Saved` cycle started after the edit, or a 2xx `/deltas` started after it, then wait for a quiet period before reloading.
+- If `navigator.clipboard.write` + `Ctrl+V` inserts nothing, dispatch a synthetic `ClipboardEvent('paste')` with `DataTransfer` (`text/html` + `text/plain`). Confirm insertion when blocks **or** visible characters grow (a final single-paragraph chunk may fill the trailing paragraph without adding a block).
+- A trailing `graf--p graf--trailing` containing only `Tell your story…` is the empty cursor paragraph, not leftover content.
+- After reload, compare title, headings, code blocks (count and text), lists, links, images and word count. On mismatch, rewrite the body once in the same draft; if the identical failure repeats, stop and keep the draft URL for resume.
 
 ## CLI commands
 
@@ -158,14 +182,17 @@ The JSON result includes `details.subtitle`, `details.tags`, `details.title_set`
 | `import --url` | Import DEV.to URL → draft + extract |
 | `extract --url` | Read editor outline from existing draft |
 | `fix-draft --url --actions-file` | Apply formatting fixes |
-| `publish-devto --url` | One-shot DEV.to → Medium (import, auto-fix, publish) |
+| `publish-devto --url` | One-shot DEV.to → Medium: draft, publish or schedule |
+| `list-stories` | Drafts, scheduled, published and unlisted stories |
 | `open-draft --url` | Headed browser for manual inspection |
 
 ## MCP tools
 
 | Tool | Purpose |
 |---|---|
-| **`medium_publish_from_devto`** | **Publish DEV.to on Medium** — import, auto-fix, publish → returns Medium URL |
+| **`medium_publish_from_devto`** | **DEV.to on Medium**: draft (default), publish or schedule |
+| `medium_publish` | The same for local Markdown |
+| `medium_list_stories` | Check what is live or scheduled |
 | `medium_session_check` | Session validity |
 | `medium_import` | Import URL (`status`: `draft` \| `published`) |
 | `medium_extract` | Extract outline |
@@ -176,18 +203,13 @@ The JSON result includes `details.subtitle`, `details.tags`, `details.title_set`
 
 Ask your agent:
 
-> Use `medium_publish_from_devto` with `devto_url: "https://dev.to/author/slug"`
+> Schedule https://dev.to/author/slug on Medium for January 15 at 18:00, São Paulo time.
 
-Response is **only the live Medium URL** on success.
-
-CLI equivalent:
-
-```bash
-npm run medium -- publish-devto --url "https://dev.to/author/slug"
-# prints: https://medium.com/...
+```json
+{ "devto_url": "https://dev.to/author/slug", "schedule_at": "2027-01-15T18:00", "timezone": "America/Sao_Paulo" }
 ```
 
-Use `--draft` to stop before publish (returns draft editor URL).
+Arguments, result and error codes: [medium-publisher reference](./medium-publisher.md#mcp-tools).
 
 See [`mcp/medium/README.md`](../mcp/medium/README.md) for client setup.
 
@@ -211,7 +233,7 @@ Install skills:
 | Mode | Command | Use when |
 |---|---|---|
 | **Import URL** | `import --url` | Cross-post from DEV.to — **preferred** |
-| **Paste markdown** | `publish --body-file` | No public URL; less reliable (ProseMirror paste) |
+| **Local Markdown** | `publish --body-file` | No public URL; same engine, but no canonical link |
 
 Always prefer import for DEV.to cross-posts.
 
@@ -243,7 +265,6 @@ More: [`skills/publish-medium/TROUBLESHOOTING.md`](../skills/publish-medium/TROU
 ## What we deliberately skip (for now)
 
 - Automatic publish after review (user must opt in)
-- Tags / canonical UI automation
 - CI E2E against live Medium
 - Medium official API (unavailable)
 

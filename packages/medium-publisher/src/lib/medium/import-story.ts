@@ -4,7 +4,10 @@ import type { PublishResult } from '../output.js';
 import { artifactsDir } from '../paths.js';
 import { extractStoryFromPage } from './extract-story.js';
 import { waitForDraftSaved } from './editor-utils.js';
-import { clickPublish, runImportOnPage } from './import-flow.js';
+import { draftIdFromUrl } from './editor-session.js';
+import { runImportOnPage } from './import-flow.js';
+import { confirmSecondary, finalButton, openPublishDialog } from './publish-dialog.js';
+import { verifyPublished } from './verify.js';
 
 export type ImportStoryOptions = {
   url: string;
@@ -24,7 +27,7 @@ export async function importStory(options: ImportStoryOptions): Promise<PublishR
     return await withBrowser(
       async ({ page }) => {
         await assertLoggedIn(page, config.username || undefined);
-        await runImportOnPage(page, options.url, config.importTimeoutMs, canonical);
+        await runImportOnPage(page, options.url, config.importTimeoutMs);
         await waitForDraftSaved(page, config.saveTimeoutMs);
         const extract = await extractStoryFromPage(page);
 
@@ -45,7 +48,16 @@ export async function importStory(options: ImportStoryOptions): Promise<PublishR
         }
 
         if (shouldPublish) {
-          await clickPublish(page);
+          const draftUrl = page.url();
+          await openPublishDialog(page);
+          await (await finalButton(page, 'publish')).click();
+          await confirmSecondary(page);
+          const live = await verifyPublished(page, extract.title, draftIdFromUrl(draftUrl));
+          if (!live.ok) {
+            throw new Error(
+              `Publication could not be verified (${live.reason}). Draft: ${draftUrl}. Do not publish again: check with list-stories.`,
+            );
+          }
         }
 
         return {

@@ -1,10 +1,14 @@
+import { parseDevtoTags } from './story-metadata.js';
+
 const DEVTO_URL = /^https?:\/\/(?:www\.)?dev\.to\/([^/]+)\/([^/?#]+)/i;
 
 export type DevtoArticle = {
   title: string;
   description: string;
   body_markdown: string;
+  body_html: string;
   url: string;
+  canonical_url: string;
   tags: string[];
   cover_image: string | null;
   social_image: string | null;
@@ -28,7 +32,8 @@ export async function fetchDevtoArticle(devtoUrl: string): Promise<DevtoArticle>
 
   const apiUrl = `https://dev.to/api/articles/${encodeURIComponent(parsed.username)}/${encodeURIComponent(parsed.slug)}`;
   const res = await fetch(apiUrl, {
-    headers: { Accept: 'application/json', 'User-Agent': 'medium-publisher/0.1' },
+    signal: AbortSignal.timeout(30_000),
+    headers: { Accept: 'application/json', 'User-Agent': 'medium-publisher/1.0' },
   });
 
   if (!res.ok) {
@@ -39,8 +44,10 @@ export async function fetchDevtoArticle(devtoUrl: string): Promise<DevtoArticle>
     title?: string;
     description?: string;
     body_markdown?: string;
+    body_html?: string;
     url?: string;
-    tag_list?: string;
+    canonical_url?: string;
+    tag_list?: string | string[];
     cover_image?: string | null;
     social_image?: string | null;
   };
@@ -49,18 +56,14 @@ export async function fetchDevtoArticle(devtoUrl: string): Promise<DevtoArticle>
     throw new Error('DEV.to article has no body_markdown — is it published?');
   }
 
-  const tags = (data.tag_list ?? '')
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 5);
-
   return {
     title: data.title ?? '',
     description: data.description ?? '',
     body_markdown: data.body_markdown,
+    body_html: data.body_html ?? '',
     url: data.url ?? devtoUrl,
-    tags,
+    canonical_url: data.canonical_url ?? data.url ?? devtoUrl,
+    tags: parseDevtoTags(data.tag_list),
     cover_image: data.cover_image ?? null,
     social_image: data.social_image ?? null,
   };

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * medium-publisher MCP server (v0.2.1)
+ * medium-publisher MCP server
  *
  * Exposes the medium-publisher CLI as an MCP tool server so Cursor, Claude
  * Code, Codex, and any other MCP-compatible client can publish to Medium
@@ -8,8 +8,8 @@
  *
  * Transport: stdio (default for local tools)
  *
- * Primary tool: medium_publish_from_devto — DEV.to → Medium with title,
- * SEO subtitle (~140 chars), tags (up to 5), hero image wait, auto-fix, publish.
+ * Primary tool: medium_publish_from_devto — draft, publish or schedule a DEV.to
+ * article with cover, clean formatting, SEO metadata and verification.
  *
  * No API key needed — authentication is handled once via `medium-publisher login`
  * which saves a Playwright storageState (cookies) to disk.
@@ -26,6 +26,10 @@ import { extractStory } from './lib/medium/extract-story.js';
 import { fixDraft, type FixAction } from './lib/medium/fix-draft.js';
 import { openDraftStory } from './lib/medium/open-draft.js';
 import { publishFromDevto } from './lib/medium/publish-from-devto.js';
+import { listStories } from './lib/medium/list-stories.js';
+import { compactReport, type PipelineOptions, type PublishMode } from './lib/medium/pipeline.js';
+import type { StoryMetadata } from './lib/medium/story-metadata.js';
+import { STORY_KINDS, type StoryKind } from './lib/medium/verify.js';
 
 const SERVER_VERSION = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'),
@@ -69,13 +73,12 @@ const TOOLS = [
   {
     name: 'medium_publish_from_devto',
     description:
-      'Publish a DEV.to article on Medium. Use when the user wants to post, publish, share, ' +
-      'republish, or mirror a dev.to blog post on Medium (dev.to to medium, cross-post). ' +
-      'Pipeline: fetch DEV.to API (title, description, tags, cover/social image) → import at ' +
-      'medium.com/p/import → open editor (skip "See your story" when already on /edit) → set title, ' +
-      'auto-fix formatting, security check → publish dialog with SEO subtitle (~140 chars) and up to ' +
-      '5 topics via Medium autocomplete. Returns JSON: medium_url + details (tags, subtitle, ' +
-      'title_set, hero_image). Requires medium-publisher login. DEV.to article must be published.',
+      'Save as draft, publish or schedule a public DEV.to article on Medium (dev.to to medium, cross-post). ' +
+      'Uploads the original cover with alt text, rebuilds the formatting from the source Markdown, fills SEO ' +
+      'metadata and topics, and verifies the result on Medium. Default is a draft: use mode="publish" or ' +
+      'schedule_at only when the user asked for it. Takes 1-5 minutes. If it fails or times out, call it again ' +
+      'with the same devto_url: it resumes the same draft and never publishes twice. Returns ok, status, stage, ' +
+      'medium_url, draft_url, scheduled_for, cover, warnings, report_path and error {code, message, retryable}.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84,11 +87,39 @@ const TOOLS = [
           description:
             'Public DEV.to article URL, e.g. https://dev.to/author/my-post (must be live)',
         },
-        publish: {
-          type: 'boolean',
-          description:
-            'Publish live on Medium. Default true. Set false to save as draft and return draft URL.',
+        mode: {
+          type: 'string',
+          enum: ['draft', 'publish', 'schedule'],
+          description: 'draft (default) = save only; publish = go live now; schedule = needs schedule_at',
         },
+        schedule_at: {
+          type: 'string',
+          description: 'Local date/time YYYY-MM-DDTHH:mm, at least 15 minutes ahead. Implies mode "schedule".',
+        },
+        timezone: {
+          type: 'string',
+          description: 'IANA timezone of schedule_at, e.g. America/Sao_Paulo. Default: config, then this machine.',
+        },
+        metadata: {
+          type: 'object',
+          description: 'Search preview and topics. Omitted fields come from the article.',
+          properties: {
+            previewTitle: { type: 'string', description: 'Up to 100 characters' },
+            subtitle: { type: 'string', description: 'Up to 140 characters' },
+            topics: { type: 'array', items: { type: 'string' }, description: 'Up to 5 Medium topics' },
+          },
+        },
+        draft_url: {
+          type: 'string',
+          description: 'Resume this Medium draft. Usually unnecessary: known drafts are resumed automatically.',
+        },
+        force_new: {
+          type: 'boolean',
+          description: 'Start a second story even if this one was already published or scheduled. Default false.',
+        },
+        dry_run: { type: 'boolean', description: 'Validate offline without opening a browser. Default false.' },
+        canonical_url: { type: 'string', description: 'Expected canonical link; defaults to the article canonical' },
+        publish: { type: 'boolean', description: 'Deprecated alias for mode="publish"' },
       },
       required: ['devto_url'],
     },
@@ -140,9 +171,9 @@ const TOOLS = [
   {
     name: 'medium_publish',
     description:
-      'Publish a raw markdown string as a new Medium story. When status=published, fills the ' +
-      'publish dialog with optional subtitle (~140 char SEO preview) and up to 5 tags. ' +
-      'Use status="draft" for testing — the story will be saved but NOT published.',
+      'Create a Medium story from Markdown when there is no public URL to import: draft (default), publish now ' +
+      'or schedule. Same formatting, cover, metadata and verification as medium_publish_from_devto, which is ' +
+      'preferred for DEV.to articles because it also sets the canonical link.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -154,11 +185,39 @@ const TOOLS = [
           type: 'string',
           description: 'Full article body in Markdown',
         },
-        status: {
+        cover_image: { type: 'string', description: 'Cover image: public URL or local path (PNG, JPEG or GIF)' },
+        mode: {
           type: 'string',
-          enum: ['draft', 'published'],
-          description: 'draft = save only (safe for testing); published = go live. Default: draft',
+          enum: ['draft', 'publish', 'schedule'],
+          description: 'draft (default) = save only; publish = go live now; schedule = needs schedule_at',
         },
+        schedule_at: {
+          type: 'string',
+          description: 'Local date/time YYYY-MM-DDTHH:mm, at least 15 minutes ahead. Implies mode "schedule".',
+        },
+        timezone: {
+          type: 'string',
+          description: 'IANA timezone of schedule_at, e.g. America/Sao_Paulo. Default: config, then this machine.',
+        },
+        metadata: {
+          type: 'object',
+          description: 'Search preview and topics. Omitted fields come from the article.',
+          properties: {
+            previewTitle: { type: 'string', description: 'Up to 100 characters' },
+            subtitle: { type: 'string', description: 'Up to 140 characters' },
+            topics: { type: 'array', items: { type: 'string' }, description: 'Up to 5 Medium topics' },
+          },
+        },
+        draft_url: {
+          type: 'string',
+          description: 'Resume this Medium draft. Usually unnecessary: known drafts are resumed automatically.',
+        },
+        force_new: {
+          type: 'boolean',
+          description: 'Start a second story even if this one was already published or scheduled. Default false.',
+        },
+        dry_run: { type: 'boolean', description: 'Validate offline without opening a browser. Default false.' },
+        status: { type: 'string', enum: ['draft', 'published'], description: 'Deprecated alias for mode' },
         tags: {
           type: 'array',
           items: { type: 'string' },
@@ -173,13 +232,22 @@ const TOOLS = [
           type: 'string',
           description: 'Canonical URL if cross-posting from another platform (optional)',
         },
-        dry_run: {
-          type: 'boolean',
-          description:
-            'If true, navigate but do not interact with editor. Default: false',
-        },
       },
       required: ['title', 'body'],
+    },
+  },
+  {
+    name: 'medium_list_stories',
+    description:
+      'List your Medium stories (read-only) with id, title, URL and schedule time. Use it to check the result ' +
+      'when a publish or schedule could not be verified, before doing anything else.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: [...STORY_KINDS, 'all'], description: 'Default: all' },
+        limit: { type: 'number', description: 'Maximum stories per status. Default 25' },
+      },
+      required: [],
     },
   },
   {
@@ -231,6 +299,55 @@ const TOOLS = [
 // Request handler
 // ---------------------------------------------------------------------------
 
+function toolResult(id: JsonRpcRequest['id'], value: { ok?: unknown }): void {
+  ok(id, { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], isError: !value.ok });
+}
+
+function pipelineOptions(args: Record<string, unknown>): PipelineOptions {
+  const text = (name: string) => (typeof args[name] === 'string' && args[name] ? (args[name] as string) : undefined);
+  const mode = text('mode');
+  if (mode && !['draft', 'publish', 'schedule'].includes(mode)) throw new Error(`Invalid mode "${mode}"`);
+  const metadata = args.metadata as Partial<StoryMetadata> | undefined;
+  if (metadata?.topics !== undefined && !Array.isArray(metadata.topics)) throw new Error('metadata.topics must be an array');
+  return {
+    mode: mode as PublishMode | undefined,
+    scheduleAt: text('schedule_at'),
+    timezone: text('timezone'),
+    metadata,
+    draftUrl: text('draft_url'),
+    forceNew: args.force_new === true,
+    dryRun: args.dry_run === true,
+  };
+}
+
+/**
+ * Report progress to clients that asked for it. The heartbeat keeps clients
+ * that extend their timeout on progress from giving up during a long upload.
+ */
+async function withProgress<T>(
+  params: Record<string, unknown>,
+  run: (onProgress: PipelineOptions['onProgress']) => Promise<T>,
+): Promise<T> {
+  const progressToken = (params._meta as { progressToken?: string | number } | undefined)?.progressToken;
+  if (progressToken === undefined) return run(undefined);
+  let progress = 0;
+  let current = 'starting';
+  const notify = () =>
+    process.stdout.write(
+      `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress: ++progress, message: current } })}\n`,
+    );
+  const timer = setInterval(notify, 10_000);
+  try {
+    return await run((stage) => {
+      if (stage === current) return;
+      current = stage;
+      notify();
+    });
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 async function handleRequest(req: JsonRpcRequest): Promise<void> {
   const { id, method, params = {} } = req;
 
@@ -244,9 +361,7 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
     return;
   }
 
-  if (method === 'notifications/initialized') {
-    return; // no response for notifications
-  }
+  if (method.startsWith('notifications/')) return; // notifications get no response
 
   if (method === 'ping') {
     ok(id, {});
@@ -271,35 +386,24 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
           err(id, -32602, 'medium_publish_from_devto requires "devto_url"');
           return;
         }
-        const result = await publishFromDevto({
-          devtoUrl,
-          publish: (args.publish as boolean | undefined) ?? true,
-        });
-        if (result.ok && result.medium_url) {
-          ok(id, {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify(
-                  { ok: true, medium_url: result.medium_url, details: result.details },
-                  null,
-                  2,
-                ),
-              },
-            ],
-            isError: false,
-          });
-        } else {
-          ok(id, {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({ ok: false, error: result.error ?? 'Publish failed' }, null, 2),
-              },
-            ],
-            isError: true,
-          });
-        }
+        const report = await withProgress(params, (onProgress) =>
+          publishFromDevto({
+            ...pipelineOptions(args),
+            devtoUrl,
+            publish: args.publish === true,
+            canonicalUrl: args.canonical_url as string | undefined,
+            onProgress,
+          }),
+        );
+        toolResult(id, compactReport(report));
+        return;
+      }
+
+      if (toolName === 'medium_list_stories') {
+        toolResult(id, await listStories({
+          status: args.status as StoryKind | 'all' | undefined,
+          limit: args.limit as number | undefined,
+        }));
         return;
       }
 
@@ -339,20 +443,20 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
           err(id, -32602, 'medium_publish requires "title" and "body"');
           return;
         }
-        const publish = (args.status as string) === 'published';
-        const result = await publishMarkdown({
-          title,
-          body,
-          tags: args.tags as string[] | undefined,
-          subtitle: args.subtitle as string | undefined,
-          canonical: args.canonical_url as string | undefined,
-          publish,
-          dryRun: (args.dry_run as boolean | undefined) ?? false,
-        });
-        ok(id, {
-          content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-          isError: !result.ok,
-        });
+        const report = await withProgress(params, (onProgress) =>
+          publishMarkdown({
+            ...pipelineOptions(args),
+            title,
+            body,
+            tags: args.tags as string[] | undefined,
+            subtitle: args.subtitle as string | undefined,
+            cover: args.cover_image as string | undefined,
+            canonical: args.canonical_url as string | undefined,
+            publish: args.status === 'published',
+            onProgress,
+          }),
+        );
+        toolResult(id, compactReport(report));
         return;
       }
 

@@ -18,6 +18,14 @@ export function hasMinimumStoryBlocks(blockCount: number, minimumBlocks: number)
   return blockCount >= minimumBlocks;
 }
 
+export function mediumHeadingShortcut(
+  level: 2 | 3,
+  platform = process.platform,
+): string {
+  const modifier = platform === 'darwin' ? 'Meta' : 'Control';
+  return `${modifier}+Alt+Digit${level === 2 ? 1 : 2}`;
+}
+
 export async function openDraft(page: Page, url: string): Promise<void> {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await waitForStoryEditor(page);
@@ -135,7 +143,8 @@ export async function waitForDraftSaved(page: Page, timeoutMs = 30_000): Promise
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
   await waitForStoryEditor(page);
   const titleAfter = await getStoryTitle(page);
-  if (titleBefore && titleAfter && titleBefore === titleAfter) return;
+  const norm = (value: string) => value.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  if (norm(titleBefore) && norm(titleBefore) === norm(titleAfter)) return;
 
   throw new TimeoutError(`Draft did not save within ${timeoutMs}ms`);
 }
@@ -153,7 +162,8 @@ export async function selectBlock(page: Page, block: Locator): Promise<void> {
 }
 
 export async function deleteBlock(page: Page, block: Locator): Promise<void> {
-  await selectBlock(page, block);
+  await block.scrollIntoViewIfNeeded();
+  await block.click({ force: true });
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(300);
 }

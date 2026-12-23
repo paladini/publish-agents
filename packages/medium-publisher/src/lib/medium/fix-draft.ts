@@ -9,11 +9,13 @@ import {
   replaceBlockText,
   selectBlock,
   storyBlockLocators,
+  mediumHeadingShortcut,
   waitForDraftSaved,
   waitForStoryEditor,
 } from './editor-utils.js';
 
 export type FixAction =
+  | { type: 'removeEmptyBlocks' }
   | { type: 'removeEmptyCodeBlocks' }
   | { type: 'mergeAdjacentCodeBlocks' }
   | { type: 'promoteDemoteHeading'; blockIndex: number; level: 2 | 3 | 'paragraph' }
@@ -39,8 +41,18 @@ async function blockTypeAt(page: Page, index: number): Promise<string> {
   return block.evaluate((el) => {
     const cls = (el.className ?? '').toLowerCase();
     if (cls.includes('graf--pre') || el.tagName === 'PRE') return 'code';
-    if (cls.includes('graf--h2')) return 'heading2';
-    if (cls.includes('graf--h3')) return 'heading3';
+    if (cls.includes('graf--h2') || cls.includes('graf--h3') || el.tagName === 'H2') {
+      return 'heading2';
+    }
+    if (
+      cls.includes('graf--h4') ||
+      el.tagName === 'H4' ||
+      (el.tagName === 'H3' && !cls.includes('graf--h3'))
+    ) {
+      return 'heading3';
+    }
+    if (cls.includes('graf--blockquote') || el.tagName === 'BLOCKQUOTE') return 'quote';
+    if (cls.includes('graf--p') || el.tagName === 'P') return 'paragraph';
     return 'other';
   });
 }
@@ -52,7 +64,10 @@ async function codeBlockText(block: Locator): Promise<string> {
   );
 }
 
-async function removeEmptyCodeBlocks(page: Page): Promise<number> {
+async function removeEmptyBlocks(
+  page: Page,
+  allowedTypes = new Set(['code', 'heading2', 'heading3', 'paragraph', 'quote']),
+): Promise<number> {
   let removed = 0;
   for (let pass = 0; pass < 20; pass++) {
     const blocks = await storyBlockLocators(page);
@@ -61,11 +76,16 @@ async function removeEmptyCodeBlocks(page: Page): Promise<number> {
     for (let i = blocks.length - 1; i >= 0; i--) {
       const block = blocks[i]!;
       const kind = await blockTypeAt(page, i);
-      const text = (await codeBlockText(block)).trim();
-      if (kind === 'code' && !text) {
+      if (!allowedTypes.has(kind)) continue;
+      const text = kind === 'code'
+        ? (await codeBlockText(block)).trim()
+        : (await block.textContent().catch(() => '') ?? '').trim();
+      if (!text) {
         await deleteBlock(page, block);
         removed++;
         found = true;
+        const afterCount = (await storyBlockLocators(page)).length;
+        if (beforeCount - afterCount > 1) return removed;
         break;
       }
     }
@@ -74,6 +94,10 @@ async function removeEmptyCodeBlocks(page: Page): Promise<number> {
     if (afterCount >= beforeCount) break;
   }
   return removed;
+}
+
+async function removeEmptyCodeBlocks(page: Page): Promise<number> {
+  return removeEmptyBlocks(page, new Set(['code']));
 }
 
 async function mergeAdjacentCodeBlocks(page: Page): Promise<number> {
@@ -108,37 +132,45 @@ async function promoteDemoteHeading(
   blockIndex: number,
   level: 2 | 3 | 'paragraph',
 ): Promise<void> {
-  const blocks = await storyBlockLocators(page);
-  const block = blocks[blockIndex];
-  if (!block) throw new Error(`Block index ${blockIndex} not found`);
+  let current = await blockTypeAt(page, blockIndex);
+  const target = level === 2 ? 'heading2' : level === 3 ? 'heading3' : 'paragraph';
+  if (current === target) return;
 
-  await selectBlock(page, block);
-  await page.waitForTimeout(200);
+  const applyShortcut = async (headingLevel: 2 | 3): Promise<void> => {
+    const blocks = await storyBlockLocators(page);
+    const block = blocks[blockIndex];
+    if (!block) throw new Error(`Block index ${blockIndex} not found`);
+    await selectBlock(page, block);
+    await page.keyboard.press(mediumHeadingShortcut(headingLevel));
+    await page.waitForTimeout(400);
+  };
 
-  const formatBtn = page.getByRole('button', { name: /text format|format/i }).first();
-  if ((await formatBtn.count()) > 0 && (await formatBtn.isVisible().catch(() => false))) {
-    await formatBtn.click({ force: true }).catch(() => undefined);
+  if (current === 'heading2' || current === 'heading3') {
+    await applyShortcut(current === 'heading2' ? 2 : 3);
+    current = await blockTypeAt(page, blockIndex);
   }
 
-  const label =
-    level === 2 ? /heading 2|h2/i : level === 3 ? /heading 3|h3/i : /paragraph|normal text/i;
-  const option = page.getByRole('button', { name: label }).first();
-  if ((await option.count()) > 0 && (await option.isVisible().catch(() => false))) {
-    await option.click({ force: true });
-    return;
+  if (level !== 'paragraph') {
+    await applyShortcut(level);
+    current = await blockTypeAt(page, blockIndex);
   }
 
-  const text = (await block.innerText()).trim();
-  if (level === 'paragraph') {
-    await replaceBlockText(page, block, text);
-    return;
+  const matches = level === 'paragraph'
+    ? current === 'paragraph' || current === 'other'
+    : current === target;
+  if (!matches) {
+    throw new Error(
+      `Could not format block ${blockIndex} as ${target}; Medium reports ${current}`,
+    );
   }
-
-  await replaceBlockText(page, block, text);
 }
 
 async function applyFixAction(page: Page, action: FixAction): Promise<string> {
   switch (action.type) {
+    case 'removeEmptyBlocks': {
+      const n = await removeEmptyBlocks(page);
+      return `removeEmptyBlocks (${n} removed)`;
+    }
     case 'removeEmptyCodeBlocks': {
       const n = await removeEmptyCodeBlocks(page);
       return `removeEmptyCodeBlocks (${n} removed)`;

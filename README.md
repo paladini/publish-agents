@@ -2,7 +2,7 @@
 
 Reusable **publication agents** for AI-assisted cross-posting — browser automation, CLI tools, MCP servers, and Cursor skills.
 
-**Published on npm** as `@paladini/*-publisher-mcp`. Current release: **v0.2.1** (+ linkedin-publisher **0.1.0**).
+**Published on npm** as `@paladini/*-publisher-mcp`. Current release: **v0.2.3**; next: **v1.0.0-beta.1** (+ linkedin-publisher **0.1.0**).
 
 ## Quick start
 
@@ -32,10 +32,12 @@ Register MCP: `medium-publisher-mcp` — see [mcp/medium/README.md](./mcp/medium
 **CLI:**
 
 ```powershell
-medium-publisher publish-devto --url "https://dev.to/author/post"
+medium-publisher publish-devto --url "https://dev.to/author/post"            # draft (default)
+medium-publisher publish-devto --url "https://dev.to/author/post" --publish
+medium-publisher publish-devto --url "https://dev.to/author/post" --schedule-at 2027-01-15T18:00 --timezone America/Sao_Paulo
 ```
 
-**MCP:** `medium_publish_from_devto` with `devto_url` → returns JSON with Medium URL + metadata details.
+**MCP:** `medium_publish_from_devto` with `devto_url` and, to go live, `mode: "publish"` or `schedule_at`.
 
 See [docs/devto-to-medium.md](./docs/devto-to-medium.md) and [docs/medium-publisher.md](./docs/medium-publisher.md).
 
@@ -43,7 +45,7 @@ See [docs/devto-to-medium.md](./docs/devto-to-medium.md) and [docs/medium-publis
 
 | Package | Version | Description |
 |---|---|---|
-| [medium-publisher](./packages/medium-publisher) | **0.2.1** | Medium via Patchright — import, metadata, auto-fix, MCP |
+| [medium-publisher](./packages/medium-publisher) | **1.0.0-beta.1** | Medium via Patchright — draft, publish, schedule, MCP |
 | [tabnews-publisher](./packages/tabnews-publisher) | 0.1.0 | TabNews via Playwright |
 | [linkedin-publisher](./packages/linkedin-publisher) | 0.1.0 | LinkedIn Articles via Patchright — DEV.to cross-post, MCP |
 | Dev.to | external | `user-devto` MCP |
