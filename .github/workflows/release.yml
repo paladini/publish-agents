@@ -1,78 +1,46 @@
-name: Release & Publish
+name: Publish to GitHub Packages
+
+# Manual only, to save Actions minutes. npm is published locally: see docs/npm-publish.md.
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+    inputs:
+      package:
+        description: Package to publish
+        type: choice
+        default: medium-publisher
+        options:
+          - medium-publisher
+          - tabnews-publisher
+          - linkedin-publisher
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  build:
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci
-      - run: npm run build
-
-  publish-npm:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          registry-url: 'https://registry.npmjs.org'
-      - run: npm ci
-      - run: npm run build
-      - name: Publish to NPM Registry
-        continue-on-error: true
-        run: |
-          npm publish --workspace=@paladini/medium-publisher-mcp --access public
-          npm publish --workspace=@paladini/tabnews-publisher-mcp --access public
-          npm publish --workspace=@paladini/linkedin-publisher-mcp --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-  publish-github-packages:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          registry-url: 'https://npm.pkg.github.com'
+          registry-url: https://npm.pkg.github.com
           scope: '@paladini'
       - run: npm ci
-      - run: npm run build
-      - name: Publish to GitHub Packages
-        run: |
-          npm publish --workspace=@paladini/medium-publisher-mcp
-          npm publish --workspace=@paladini/tabnews-publisher-mcp
-          npm publish --workspace=@paladini/linkedin-publisher-mcp
+      - name: Publish if the version is new
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  release:
-    needs: [publish-github-packages]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          body_path: CHANGELOG.md
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          name=$(node -p "require('./packages/$PACKAGE/package.json').name")
+          version=$(node -p "require('./packages/$PACKAGE/package.json').version")
+          if [ "$(npm view "$name@$version" version 2>/dev/null || true)" = "$version" ]; then
+            echo "$name@$version is already published, skipping"
+            exit 0
+          fi
+          case "$version" in *-*) tag=beta ;; *) tag=latest ;; esac
+          npm run build --workspace="$name"
+          npm publish --workspace="$name" --tag "$tag"

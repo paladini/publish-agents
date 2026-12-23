@@ -4,7 +4,7 @@ Os três pacotes estão prontos para publicação:
 
 | Pacote | Versão |
 |--------|--------|
-| `@paladini/medium-publisher-mcp` | 0.2.1 |
+| `@paladini/medium-publisher-mcp` | 1.0.0-beta.1 (tag `beta`) |
 | `@paladini/tabnews-publisher-mcp` | 0.1.0 |
 | `@paladini/linkedin-publisher-mcp` | 0.1.0 |
 
@@ -21,36 +21,25 @@ npm login
 npm whoami
 ```
 
-3. **Token para CI** (GitHub Actions):
-   - Crie em https://www.npmjs.com/settings/~tokens → **Automation**
-   - Adicione como secret `NPM_TOKEN` no repo GitHub
+## Publicar no npm (sempre local)
 
-## Publicar localmente
+O npm não é publicado pelo GitHub Actions, para não gastar a cota da conta. Suba a versão no `package.json` do pacote e rode, na raiz do repositório:
 
 ```powershell
-cd D:\code\publish-agents
-npm run publish:npm
+npm run publish:medium
 ```
 
-Ou pacote a pacote:
+Também existem `publish:tabnews` e `publish:linkedin`. O build roda antes automaticamente.
+
+**Pré-releases:** `publish:medium` usa `--tag beta`, para uma beta nunca virar a versão padrão. Remova o `--tag beta` do script (no `package.json` da raiz) ao lançar a 1.0.0.
+
+## Publicar no GitHub Packages (manual)
+
+Workflow disparado só à mão; pula a versão se ela já existir:
 
 ```powershell
-npm publish --workspace=@paladini/medium-publisher-mcp --access public
-npm publish --workspace=@paladini/tabnews-publisher-mcp --access public
-npm publish --workspace=@paladini/linkedin-publisher-mcp --access public
+gh workflow run release.yml --ref master -f package=medium-publisher
 ```
-
-## Publicar via GitHub Actions
-
-1. Configure `NPM_TOKEN` em **Settings → Secrets → Actions**
-2. Crie e push uma tag:
-
-```powershell
-git tag v0.3.0
-git push origin v0.3.0
-```
-
-O workflow `.github/workflows/release.yml` publica os três pacotes no npm e no GitHub Packages.
 
 ## Instalar após publicação
 

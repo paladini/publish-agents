@@ -5,7 +5,7 @@ import { extractStoryFromPage, type StoryExtract } from './extract-story.js';
 
 export function buildFixActionsFromExtract(extract: StoryExtract): FixAction[] {
   const actions: FixAction[] = [
-    { type: 'removeEmptyCodeBlocks' },
+    { type: 'removeEmptyBlocks' },
   ];
 
   const seen = new Set<number>();
@@ -44,6 +44,9 @@ export function buildFixActionsFromExtract(extract: StoryExtract): FixAction[] {
 
 const CRITICAL_FLAG_CODES = new Set([
   'empty_code_block',
+  'empty_heading',
+  'empty_paragraph',
+  'empty_quote',
   'adjacent_code_blocks',
   'raw_markdown_heading',
   'raw_markdown_fence',
@@ -72,7 +75,9 @@ export async function runAutoFixLoop(
 
     const actions = buildFixActionsFromExtract(extract);
     const structural = actions.filter(
-      (action) => action.type === 'removeEmptyCodeBlocks' || action.type === 'mergeAdjacentCodeBlocks',
+      (action) => action.type === 'removeEmptyBlocks' ||
+        action.type === 'removeEmptyCodeBlocks' ||
+        action.type === 'mergeAdjacentCodeBlocks',
     );
     if (structural.length > 0) {
       applied.push(...(await applyFixesOnPage(page, structural)));
@@ -80,7 +85,9 @@ export async function runAutoFixLoop(
     }
 
     const indexed = buildFixActionsFromExtract(extract).filter(
-      (action) => action.type !== 'removeEmptyCodeBlocks' && action.type !== 'mergeAdjacentCodeBlocks',
+      (action) => action.type !== 'removeEmptyBlocks' &&
+        action.type !== 'removeEmptyCodeBlocks' &&
+        action.type !== 'mergeAdjacentCodeBlocks',
     );
     if (indexed.length > 0) {
       applied.push(...(await applyFixesOnPage(page, indexed)));

@@ -1,5 +1,6 @@
 import type { FixAction } from './fix-draft.js';
 import type { StoryBlock, StoryExtract, StoryBlockType } from './extract-story.js';
+import { preprocessMarkdown } from './markdown.js';
 
 type ExpectedBlock = {
   type: Extract<StoryBlockType, 'paragraph' | 'heading2' | 'heading3' | 'code' | 'list' | 'image' | 'quote'>;
@@ -13,7 +14,7 @@ export type SourceReview = {
 };
 
 function normalize(text: string): string {
-  return text.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.replace(/[\u00a0\u200b]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function isFence(line: string): boolean {
@@ -32,7 +33,7 @@ function isBoundary(line: string): boolean {
 }
 
 export function parseSourceBlocks(markdown: string): ExpectedBlock[] {
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const lines = preprocessMarkdown(markdown, '').split('\n');
   const blocks: ExpectedBlock[] = [];
 
   for (let i = 0; i < lines.length; ) {
@@ -110,8 +111,7 @@ export function parseSourceBlocks(markdown: string): ExpectedBlock[] {
 function bodyBlocks(extract: StoryExtract): StoryBlock[] {
   return extract.blocks.filter((block) => {
     if (block.type === 'title') return false;
-    if (block.type === 'paragraph' && !block.text.trim()) return false;
-    if ((block.type === 'heading2' || block.type === 'heading3') && !block.text.trim()) return false;
+    if (!block.text.trim()) return false;
     if (block.type === 'image' && /type caption for image/i.test(block.text)) return false;
     return true;
   });
@@ -125,6 +125,25 @@ export function reviewSourceAgainstExtract(sourceMarkdown: string, extract: Stor
 
   if (expected.length !== actual.length) {
     issues.push(`Block count differs: source=${expected.length}, medium=${actual.length}`);
+    for (const source of expected) {
+      if (source.type !== 'heading2' && source.type !== 'heading3') continue;
+      const matches = actual.filter(
+        (block) =>
+          (block.type === 'heading2' || block.type === 'heading3') &&
+          normalize(block.text) === normalize(source.text),
+      );
+      if (matches.length !== 1 || matches[0]!.type === source.type) continue;
+      const medium = matches[0]!;
+      issues.push(
+        `Heading "${source.text}" type differs: source=${source.type}, medium=${medium.type}`,
+      );
+      actions.push({
+        type: 'promoteDemoteHeading',
+        blockIndex: medium.index,
+        level: source.type === 'heading2' ? 2 : 3,
+      });
+    }
+    return { issues, actions, critical: true };
   }
 
   const pairs = Math.min(expected.length, actual.length);

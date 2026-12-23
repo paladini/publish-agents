@@ -1,18 +1,27 @@
 {
   "name": "@paladini/medium-publisher-mcp",
-  "version": "0.2.3",
-  "description": "Publish to Medium via browser automation — DEV.to import, auto-fix formatting, MCP tools, persistent session.",
+  "mcpName": "io.github.paladini/medium-publisher",
+  "version": "1.0.0-beta.1",
+  "description": "MCP server and CLI to publish and schedule Medium stories from DEV.to or Markdown. Cover images, clean code blocks, SEO metadata, topics and verified results, with no Medium API key. For Claude, Codex, Cursor and other AI agents.",
   "type": "module",
   "bin": {
     "medium-publisher-mcp": "dist/mcp-server.js",
     "medium-publisher": "dist/cli.js"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./dist/index.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
@@ -24,6 +33,7 @@
     "postinstall": "patchright install chromium || true"
   },
   "dependencies": {
+    "marked": "^15.0.12",
     "patchright": "^1.52.0"
   },
   "devDependencies": {
@@ -45,11 +55,45 @@
   "bugs": {
     "url": "https://github.com/paladini/publish-agents/issues"
   },
-  "homepage": "https://github.com/paladini/publish-agents/tree/main/packages/medium-publisher#readme",
+  "homepage": "https://github.com/paladini/publish-agents/tree/master/packages/medium-publisher#readme",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
   },
-  "keywords": ["medium", "devto", "cross-post", "mcp", "patchright", "browser-automation", "publisher"],
-  "author": "Fernando Paladini"
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "medium",
+    "medium-api",
+    "medium-publisher",
+    "devto",
+    "dev.to",
+    "cross-post",
+    "crosspost",
+    "blogging",
+    "markdown",
+    "markdown-to-medium",
+    "schedule-posts",
+    "content-automation",
+    "publishing",
+    "seo",
+    "cli",
+    "ai-agents",
+    "claude",
+    "claude-code",
+    "codex",
+    "cursor",
+    "browser-automation",
+    "playwright",
+    "patchright"
+  ],
+  "author": {
+    "name": "Fernando Paladini",
+    "url": "https://paladini.io/"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/paladini"
+  }
 }

@@ -16,7 +16,7 @@ Coordinates **writing style**, **dev.to**, and **Medium** (TabNews API when avai
 | Channel | Tool | Language default |
 |---|---|---|
 | dev.to | MCP `user-devto` → `create_article` | English |
-| Medium | CLI `medium-publisher import --url` | Import from dev.to (same language) |
+| Medium | `medium_publish_from_devto` / CLI `publish-devto` | Import from dev.to (same language) |
 | TabNews | Manual or future `tabnews-publisher` | Portuguese |
 | Tone | MCP `user-me` → `ask_about_me` | Match user voice |
 
@@ -44,12 +44,17 @@ From **publish-agents** repo:
 
 ```bash
 npm run medium -- session-check
-npm run medium -- import --url "<dev.to URL>" --json
-# review-medium-import / fix-draft as needed
-npm run medium -- import --url "<dev.to URL>" --publish --json  # explicit opt-in only
+npm run medium -- publish-devto --url "<dev.to URL>" --json            # draft
+npm run medium -- publish-devto --url "<dev.to URL>" --publish --json  # explicit opt-in only
 ```
 
 See [docs/devto-to-medium.md](../docs/devto-to-medium.md).
+
+**Cover and metadata checks:**
+
+- `publish-devto` uploads the original DEV.to cover and sets its alt text. A failure appears in `warnings`.
+- If a valid hero already exists on a resumed draft, reuse it without uploading a second cover. If cover upload fails, record a warning and continue without cover.
+- Publish dialog metadata: `previewTitle` ≤100 chars (usually the article title), `subtitle` ≤140 chars faithful and specific (rewrite from the introduction if the DEV.to description is truncated), 4–5 relevant topics. Verify the public page H1 and canonical to DEV.to after publishing; if verification fails, list stories before any retry and never republish blindly.
 
 Add `medium_url` to frontmatter.
 

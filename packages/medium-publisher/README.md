@@ -6,9 +6,11 @@
 
 **Publish to Medium from the terminal or from your AI agent.** Browser automation with a persistent session — no Medium API key required.
 
-Cross-post DEV.to tutorials with formatting repair, SEO metadata, topic tags, and a full [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for Cursor, Claude Code, and other MCP clients.
+Save as draft, publish or **schedule** DEV.to articles and local Markdown on Medium, with the cover image, clean code blocks, SEO metadata and topics. Includes a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for Claude Code, Codex, Cursor and other clients.
 
 ---
+
+> **1.0 is in beta.** This page describes `1.0.0-beta.1`: install it with `@beta`. Without the tag you get 0.2.3, where `publish-devto` **publishes live by default**.
 
 ## Why this exists
 
@@ -17,10 +19,12 @@ Medium has no stable public write API for personal accounts. Importing a URL is 
 This package:
 
 - Fetches your DEV.to article via the **public REST API** (no DEV.to API key for cross-post)
-- Imports through Medium's official **`medium.com/p/import`** flow
-- Compares the editor against the source Markdown and **auto-fixes** common import bugs
-- Fills the publish dialog with **SEO subtitle (~140 chars)** and up to **5 topics**
-- Exposes everything as a **CLI** and **MCP tools** for human and agent workflows
+- Imports through Medium's official **`medium.com/p/import`** flow, which sets the canonical link
+- **Rebuilds the body from the source Markdown** and compares the saved draft with it after a reload
+- Uploads the **original cover** and sets its alt text
+- Fills the **SEO title, subtitle and up to 5 topics**
+- Publishes or schedules, and reports success **only with evidence read back from Medium**
+- Resumes the same draft after a failure and refuses to publish the same article twice
 
 ---
 
@@ -29,39 +33,51 @@ This package:
 | Feature | Description |
 |--------|-------------|
 | **One-shot DEV.to → Medium** | `publish-devto` / `medium_publish_from_devto` |
-| **Import any public URL** | dev.to, personal blogs, etc. |
-| **Auto-fix loop** | Empty code blocks, split fences, raw Markdown headings |
-| **Source review** | Block-level comparison against DEV.to Markdown |
-| **Security check** | Detects secret-like values and unexpected short links |
-| **Metadata** | Title, SEO subtitle, tags, hero/cover image wait |
-| **Draft-first** | Save as draft by default; opt in to live publish |
-| **MCP server** | 7 tools for agent-orchestrated publishing |
-| **Persistent session** | Login once; reuse cookies across runs |
+| **Schedule** | Any date, time and IANA timezone |
+| **Local Markdown** | `publish` / `medium_publish`, same engine |
+| **Draft-first** | Nothing goes live unless you ask for it |
+| **No duplicates** | One draft per article; no second click after an unverified submission |
+| **Bounded** | At most 3 attempts and 14 minutes, then a structured error |
+| **Inventory** | `list-stories` / `medium_list_stories` |
+| **Persistent session** | Log in once |
 
 ---
 
 ## Quick start
 
 ```bash
-npm install -g @paladini/medium-publisher-mcp
+npm install -g @paladini/medium-publisher-mcp@beta
 medium-publisher login
-medium-publisher publish-devto --url "https://dev.to/you/your-post" --draft --json
+medium-publisher publish-devto --url "https://dev.to/you/your-post"                      # draft
+medium-publisher publish-devto --url "https://dev.to/you/your-post" --publish            # live now
+medium-publisher publish-devto --url "https://dev.to/you/your-post" \
+  --schedule-at 2027-01-15T18:00 --timezone America/Sao_Paulo                            # later
 ```
 
-Expected output (JSON):
+With `--json`:
 
 ```json
 {
   "ok": true,
-  "medium_url": "https://medium.com/p/…/",
-  "details": {
-    "tags": ["javascript", "automation", "devto", "tutorial"],
-    "subtitle": "A concise SEO preview line…",
-    "title_set": true,
-    "hero_image": true
-  }
+  "status": "scheduled",
+  "mode": "schedule",
+  "stage": "done",
+  "title": "My post",
+  "medium_url": "https://medium.com/p/<id>/edit",
+  "draft_url": "https://medium.com/p/<id>/edit",
+  "scheduled_for": "2027-01-15T18:00",
+  "timezone": "America/Sao_Paulo",
+  "scheduled_at_utc": "2027-01-15T21:00:00.000Z",
+  "cover": { "ok": true, "status": "uploaded" },
+  "details": { "subtitle": "…", "tags": ["Docker"], "title_set": true, "hero_image": true },
+  "warnings": [],
+  "recovered": false,
+  "report_path": "…/artifacts/report-….json"
 }
 ```
+
+`status` is `draft_ready`, `published`, `scheduled`, `dry-run` or `failed`. A failure adds
+`error: { code, message, retryable, exit_code }`. The full report is always saved to `report_path`.
 
 ---
 
@@ -70,7 +86,7 @@ Expected output (JSON):
 ### npm (recommended)
 
 ```bash
-npm install -g @paladini/medium-publisher-mcp
+npm install -g @paladini/medium-publisher-mcp@beta
 ```
 
 Binaries: `medium-publisher` (CLI) · `medium-publisher-mcp` (MCP server)
@@ -90,7 +106,7 @@ medium-publisher login
 ### GitHub Packages
 
 ```bash
-npm install -g @paladini/medium-publisher-mcp --registry=https://npm.pkg.github.com
+npm install -g @paladini/medium-publisher-mcp@beta --@paladini:registry=https://npm.pkg.github.com
 ```
 
 Requires a GitHub PAT with `read:packages` in your `~/.npmrc`.
@@ -131,13 +147,25 @@ Publish commands always use **bundled Chromium + saved storageState** (not your 
 medium-publisher login [options]
 medium-publisher browser-start [--channel chrome|msedge] [--cdp-url URL]
 medium-publisher session-check [--json]
-medium-publisher publish-devto --url DEVTO_URL [--draft] [--json]
+medium-publisher publish-devto --url DEVTO_URL [mode] [options]
 medium-publisher import --url URL [--canonical URL] [--publish] [--dry-run] [--json]
-medium-publisher publish --title T --body-file PATH [--tags a,b,c] [--subtitle TEXT] [--publish] [--json]
+medium-publisher publish --title T --body-file PATH [--tags a,b,c] [--subtitle TEXT] [--cover URL|PATH] [mode] [options]
+medium-publisher list-stories [--status drafts|scheduled|published|unlisted] [--limit N] [--json]
 medium-publisher extract --url MEDIUM_DRAFT_URL [--json]
 medium-publisher fix-draft --url URL --actions-file fixes.json [--json]
 medium-publisher open-draft --url URL [--json]
 ```
+
+Mode: `--draft` (default), `--publish`, or `--schedule-at YYYY-MM-DDTHH:mm [--timezone IANA]`.
+
+| Option | Purpose |
+|--------|---------|
+| `--metadata PATH` | JSON with `previewTitle`, `subtitle` and `topics` |
+| `--draft-url URL` | Resume a specific draft |
+| `--force-new` | Start a second story on purpose |
+| `--report PATH` | Where to write the full JSON report |
+| `--dry-run` | Validate without a browser (exit code 5) |
+| `--json` / `--verbose` | Compact result / full report |
 
 ### Exit codes
 
@@ -221,25 +249,50 @@ claude mcp add medium-publisher -- medium-publisher-mcp
 ### Tools
 
 | Tool | Description |
-|------|-------------|
-| **`medium_publish_from_devto`** | Full pipeline: DEV.to URL → Medium. Args: `devto_url`, `publish` (default `true`) |
-| `medium_session_check` | Verify saved session |
-| `medium_import` | Import public URL. Args: `url`, `status` (`draft`\|`published`), `dry_run` |
-| `medium_publish` | New story from Markdown. Args: `title`, `body`, `status`, `tags`, `subtitle` |
-| `medium_extract` | Structured outline + formatting flags from draft URL |
-| `medium_fix_draft` | Apply fix actions in the editor |
-| `medium_open_draft` | Open draft in a headed browser |
+|---|---|
+| **`medium_publish_from_devto`** | Draft, publish or schedule a DEV.to article |
+| `medium_publish` | The same for local Markdown: `title`, `body`, `tags`, `subtitle`, `cover_image` plus `mode`, `schedule_at`… |
+| `medium_list_stories` | Read-only list of drafts, scheduled, published and unlisted stories |
+| `medium_session_check` | Verify the saved session |
+| `medium_import` | Import any public URL without rebuilding its body |
+| `medium_extract` | Outline and formatting flags of a draft |
+| `medium_fix_draft` | Apply fix actions to a draft |
+| `medium_open_draft` | Open a draft in a visible browser |
 
-**Recommended agent call:**
+### `medium_publish_from_devto`
 
-```json
-{
-  "devto_url": "https://dev.to/author/my-post",
-  "publish": false
-}
-```
+| Argument | Meaning |
+|---|---|
+| `devto_url` | Public DEV.to article (required) |
+| `mode` | `draft` (default), `publish` or `schedule` |
+| `schedule_at` | `YYYY-MM-DDTHH:mm`, at least 15 minutes ahead; implies `schedule` |
+| `timezone` | IANA name, e.g. `America/Sao_Paulo`. Default: `timezone` in the config, then the system |
+| `metadata` | `{ previewTitle, subtitle, topics }` (100 / 140 characters / 5 topics); omitted fields come from the article |
+| `draft_url` | Resume a specific draft; known drafts are resumed automatically |
+| `force_new` | Start a second story even if this one was already published or scheduled |
+| `dry_run` | Validate without opening a browser |
+| `canonical_url` | Expected canonical link, checked after publishing |
+| `publish` | Deprecated alias for `mode: "publish"` |
 
-Returns `{ ok, medium_url, details }` with tags, subtitle, `title_set`, and `hero_image`.
+### When it fails
+
+| `error.code` | What to do |
+|---|---|
+| `already_published`, `already_scheduled` | Nothing: the story exists. `force_new` only if you want a second one |
+| `unverified`, `needs_reconciliation` | **Do not publish again.** Run `list-stories` / `medium_list_stories` first. If the story is neither live nor scheduled, retry with its `draft_url` |
+| `schedule_mismatch` | It is scheduled, but for another time: fix the time on Medium |
+| `busy` | Another run is in progress: wait, then call again |
+| `timeout` | Call again: it resumes the same draft |
+| `content_mismatch` | The saved draft differs from the source: read `issues` and open the draft |
+| `devto_fetch_failed`, `invalid_content`, `invalid_schedule` | Fix the input; no draft was created |
+| anything else with `retryable: true` | Call again with the same arguments |
+
+### Client timeouts
+
+A run takes 1–5 minutes (hard limit: 14). The server sends MCP progress notifications, but some
+clients still stop waiting early. In Codex, set `tool_timeout_sec = 900` for this server in
+`~/.codex/config.toml`. If a client gives up, call the tool again with the same arguments: it
+resumes the same draft and never publishes twice.
 
 ---
 
@@ -248,15 +301,13 @@ Returns `{ ok, medium_url, details }` with tags, subtitle, `title_set`, and `her
 Single browser session, end to end:
 
 ```
-DEV.to public API
-    → medium.com/p/import
-    → open editor (/p/…/edit)
-    → set title + wait for hero image
-    → auto-fix loop (max 3 passes)
-    → source review (blocks vs DEV.to Markdown)
-    → security check
-    → publish dialog (subtitle + tags) [if publish=true]
-    → normalized Medium URL
+validate article, metadata and schedule (no browser yet)
+    → import, or resume the known draft
+    → title → original cover + alt text
+    → rebuild the body from Markdown → reload → compare with the source
+    → publish dialog: SEO title, subtitle, topics [publish / schedule]
+    → final click, once
+    → verify: public page, or the Scheduled tab
 ```
 
 **Import DOM note:** the import URL field is a **contenteditable** div, not a search `<input>`. The package targets the correct element automatically.
@@ -269,8 +320,9 @@ File: `%APPDATA%\medium-publisher\config.json` (Windows) or `~/.config/medium-pu
 
 | Key | Default | Purpose |
 |-----|---------|---------|
-| `publishByDefault` | `false` | Save draft unless `--publish` |
-| `headless` | `false` | Headless browser for publish commands |
+| `publishByDefault` | `false` | `import` only: publish without `--publish` |
+| `timezone` | `""` | Default timezone for `--schedule-at` (empty = system) |
+| `headless` | `false` | Keep `false`: Medium's Cloudflare check blocks headless browsers |
 | `slowMo` | `0` | Delay ms for debugging selectors |
 | `username` | `""` | Soft session validation hint |
 | `importTimeoutMs` | `120000` | Import preview timeout |
@@ -285,8 +337,11 @@ import { publishFromDevto } from '@paladini/medium-publisher-mcp';
 
 const result = await publishFromDevto({
   devtoUrl: 'https://dev.to/user/slug',
-  publish: false,
+  mode: 'schedule',
+  scheduleAt: '2027-01-15T18:00',
+  timezone: 'America/Sao_Paulo',
 });
+if (!result.ok) console.error(result.error);
 ```
 
 ---
@@ -297,11 +352,10 @@ const result = await publishFromDevto({
 |---------|-----|
 | Exit code `3` / session errors | `medium-publisher login` |
 | Import hangs on preview | Article must be **public**; check `importTimeoutMs` |
-| Tags not applied | Medium autocomplete UI changed — open draft manually |
-| Code blocks split after import | Run `extract` → `fix-draft` or use full `publish-devto` pipeline |
-| "Security check failed" | Editor contains patterns not in source — review before publishing |
+| A topic is missing | See `warnings`: Medium had no matching topic |
+| Code blocks split after import | Run `extract` → `fix-draft` or use `publish-devto`, which rebuilds the body |
 
-Screenshots on failure: `%LOCALAPPDATA%\medium-publisher\artifacts\` (Windows).
+Reports and screenshots: `%LOCALAPPDATA%\medium-publisher\artifacts\` (Windows).
 
 More: [TROUBLESHOOTING.md](https://github.com/paladini/publish-agents/blob/master/skills/publish-medium/TROUBLESHOOTING.md)
 
@@ -314,6 +368,10 @@ More: [TROUBLESHOOTING.md](https://github.com/paladini/publish-agents/blob/maste
 - Respect Medium's terms of service; do not spam publishes
 - DEV.to article must be **published** (public API returns `body_markdown`)
 - 2FA / bot challenges may require manual intervention in headed mode
+- A browser window opens while it works
+- Covers must be PNG, JPEG or GIF, up to 25 MB; if the upload fails, the draft continues without a cover and says so in `warnings`
+- Markdown tables become bullet lists (Medium has no tables)
+- `medium_publish` cannot set a canonical link; publish from DEV.to when you need one
 
 ---
 

@@ -52,25 +52,45 @@ claude mcp add medium-publisher -- medium-publisher-mcp
 
 ---
 
-## Tools (v0.2.1)
+### Codex
+
+`~/.codex/config.toml`:
+
+```toml
+[mcp_servers.medium-publisher]
+command = "medium-publisher-mcp"
+tool_timeout_sec = 900
+```
+
+---
+
+## Tools (v1.0.0-beta.1)
 
 | Tool | Description |
 |---|---|
-| **`medium_publish_from_devto`** | Publish DEV.to on Medium. Returns JSON `{ medium_url, details }`. Args: `devto_url`, optional `publish` (default `true`) |
-| `medium_session_check` | Verify saved session |
-| `medium_import` | Import public URL. Args: `url`, `status` (`draft`\|`published`), `dry_run`, `canonical_url` |
-| `medium_publish` | New story from markdown. Args: `title`, `body`, `status`, `tags`, `subtitle`, `dry_run` |
-| `medium_extract` | Extract draft outline + formatting flags. Args: `url` |
-| `medium_fix_draft` | Apply editor fixes. Args: `url`, `actions[]` |
-| `medium_open_draft` | Open draft in headed browser. Args: `url` |
+| **`medium_publish_from_devto`** | Draft, publish or schedule a DEV.to article |
+| `medium_publish` | The same for local Markdown: `title`, `body`, `tags`, `subtitle`, `cover_image` plus `mode`, `schedule_at`… |
+| `medium_list_stories` | Read-only list of drafts, scheduled, published and unlisted stories |
+| `medium_session_check` | Verify the saved session |
+| `medium_import` | Import any public URL without rebuilding its body |
+| `medium_extract` | Outline and formatting flags of a draft |
+| `medium_fix_draft` | Apply fix actions to a draft |
+| `medium_open_draft` | Open a draft in a visible browser |
 
-### Recommended usage
+### Examples
 
-> Use `medium_publish_from_devto` with `devto_url: "https://dev.to/author/my-post"`
+> Save https://dev.to/author/my-post as a Medium draft.
 
-Success response: JSON with `medium_url` and `details` (tags, subtitle, `title_set`, `hero_image`).
+> Schedule https://dev.to/author/my-post on Medium for January 15 at 18:00, São Paulo time.
 
-For step-by-step control, use `medium_import` → `medium_extract` → `medium_fix_draft`.
+The default is always a draft. Arguments, result and error codes: [reference](../../docs/medium-publisher.md#mcp-tools).
+
+### Client timeouts
+
+A run takes 1–5 minutes (hard limit: 14). The server sends MCP progress notifications, but some
+clients still stop waiting early. In Codex, set `tool_timeout_sec = 900` for this server in
+`~/.codex/config.toml`. If a client gives up, call the tool again with the same arguments: it
+resumes the same draft and never publishes twice.
 
 ---
 

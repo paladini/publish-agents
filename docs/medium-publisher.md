@@ -1,6 +1,6 @@
-# medium-publisher reference (v0.2.1)
+# medium-publisher reference (v1.0.0-beta.1)
 
-Complete reference for `@paladini/medium-publisher-mcp` as implemented in this repository. Install from source only (not published to npm).
+Complete reference for `@paladini/medium-publisher-mcp` as implemented in this repository.
 
 ## Install from this repo
 
@@ -52,11 +52,14 @@ Publish/import commands always use **bundled Chromium + storageState** (not syst
 | `browser-start` | Chrome with remote debugging for CDP login |
 | `session-check [--json]` | Verify session |
 | `import --url URL [--publish] [--dry-run] [--json]` | Import public URL → draft + extract |
-| `publish --title T --body-file PATH [--publish] [--dry-run] [--json]` | Paste markdown (fallback) |
-| `publish-devto --url URL [--draft] [--json]` | **Full pipeline:** DEV.to → Medium → returns URL |
+| `publish-devto --url URL [mode] [options]` | **DEV.to → Medium**: draft, publish or schedule |
+| `publish --title T --body-file PATH [--cover URL\|PATH] [mode] [options]` | The same engine for local Markdown |
+| `list-stories [--status S] [--limit N] [--json]` | Drafts, scheduled, published, unlisted |
 | `extract --url URL [--json]` | Extract editor outline from draft |
 | `fix-draft --url URL --actions-file PATH [--json]` | Apply fix actions in editor |
 | `open-draft --url URL [--json]` | Open draft in headed browser |
+
+Modes and options: see the [package README](../packages/medium-publisher/README.md#cli-reference).
 
 ### Exit codes
 
@@ -75,27 +78,97 @@ Transport: newline-delimited JSON-RPC on stdio.
 
 | Tool | Description |
 |---|---|
-| **`medium_publish_from_devto`** | Publish DEV.to on Medium. Args: `devto_url`, optional `publish` (default true). Returns JSON: `medium_url` + `details` (tags, subtitle, hero_image) |
-| `medium_session_check` | Session validity |
-| `medium_import` | Import URL. Args: `url`, `status` (`draft`\|`published`), `dry_run`, `canonical_url` |
-| `medium_publish` | Paste markdown. Args: `title`, `body`, `status`, `tags`, `subtitle`, `dry_run` |
-| `medium_extract` | Args: `url` → outline + flags |
-| `medium_fix_draft` | Args: `url`, `actions[]` |
-| `medium_open_draft` | Args: `url` → headed inspection |
+| **`medium_publish_from_devto`** | Draft, publish or schedule a DEV.to article |
+| `medium_publish` | The same for local Markdown: `title`, `body`, `tags`, `subtitle`, `cover_image` plus `mode`, `schedule_at`… |
+| `medium_list_stories` | Read-only list of drafts, scheduled, published and unlisted stories |
+| `medium_session_check` | Verify the saved session |
+| `medium_import` | Import any public URL without rebuilding its body |
+| `medium_extract` | Outline and formatting flags of a draft |
+| `medium_fix_draft` | Apply fix actions to a draft |
+| `medium_open_draft` | Open a draft in a visible browser |
 
-## `medium_publish_from_devto` pipeline
+### Client timeouts
 
-Single browser session:
+A run takes 1–5 minutes (hard limit: 14). The server sends MCP progress notifications, but some
+clients still stop waiting early. In Codex, set `tool_timeout_sec = 900` for this server in
+`~/.codex/config.toml`. If a client gives up, call the tool again with the same arguments: it
+resumes the same draft and never publishes twice.
 
-1. Fetch DEV.to article via public API (`title`, `description`, `tag_list`, `cover_image`, `social_image`, `body_markdown`)
-2. Navigate to `https://medium.com/p/import`
-3. Fill **contenteditable** import field (not search input)
-4. Wait for editor (`/p/.../edit`) or click **link** "See your story" from import preview — **never** click the editor's "See your story" button (opens import preview)
-5. Set story title if Medium left default empty title; wait for hero image
-6. Auto-fix loop (max 3): empty code blocks, merge adjacent blocks, raw markdown headings
-7. Security check (secrets / suspicious links vs source)
-8. Publish dialog: preview title, SEO subtitle (~140 chars), up to 5 topics
-9. Return normalized Medium URL + metadata details
+### `medium_publish_from_devto` arguments
+
+| Argument | Meaning |
+|---|---|
+| `devto_url` | Public DEV.to article (required) |
+| `mode` | `draft` (default), `publish` or `schedule` |
+| `schedule_at` | `YYYY-MM-DDTHH:mm`, at least 15 minutes ahead; implies `schedule` |
+| `timezone` | IANA name, e.g. `America/Sao_Paulo`. Default: `timezone` in the config, then the system |
+| `metadata` | `{ previewTitle, subtitle, topics }` (100 / 140 characters / 5 topics); omitted fields come from the article |
+| `draft_url` | Resume a specific draft; known drafts are resumed automatically |
+| `force_new` | Start a second story even if this one was already published or scheduled |
+| `dry_run` | Validate without opening a browser |
+| `canonical_url` | Expected canonical link, checked after publishing |
+| `publish` | Deprecated alias for `mode: "publish"` |
+
+### Result
+
+```json
+{
+  "ok": true,
+  "status": "scheduled",
+  "mode": "schedule",
+  "stage": "done",
+  "title": "My post",
+  "medium_url": "https://medium.com/p/<id>/edit",
+  "draft_url": "https://medium.com/p/<id>/edit",
+  "scheduled_for": "2027-01-15T18:00",
+  "timezone": "America/Sao_Paulo",
+  "scheduled_at_utc": "2027-01-15T21:00:00.000Z",
+  "cover": { "ok": true, "status": "uploaded" },
+  "details": { "subtitle": "…", "tags": ["Docker"], "title_set": true, "hero_image": true },
+  "warnings": [],
+  "recovered": false,
+  "report_path": "…/artifacts/report-….json"
+}
+```
+
+`status` is `draft_ready`, `published`, `scheduled`, `dry-run` or `failed`. A failure adds
+`error: { code, message, retryable, exit_code }`. The full report is always saved to `report_path`.
+
+### Failures
+
+| `error.code` | What to do |
+|---|---|
+| `already_published`, `already_scheduled` | Nothing: the story exists. `force_new` only if you want a second one |
+| `unverified`, `needs_reconciliation` | **Do not publish again.** Run `list-stories` / `medium_list_stories` first. If the story is neither live nor scheduled, retry with its `draft_url` |
+| `schedule_mismatch` | It is scheduled, but for another time: fix the time on Medium |
+| `busy` | Another run is in progress: wait, then call again |
+| `timeout` | Call again: it resumes the same draft |
+| `content_mismatch` | The saved draft differs from the source: read `issues` and open the draft |
+| `devto_fetch_failed`, `invalid_content`, `invalid_schedule` | Fix the input; no draft was created |
+| anything else with `retryable: true` | Call again with the same arguments |
+
+## Publishing pipeline
+
+Shared by `publish-devto`, `publish` and their MCP tools (`pipeline.ts`).
+
+| Stage | What happens | Proof required |
+|---|---|---|
+| `preflight` | Fetch the article; convert Markdown; check metadata, schedule and draft registry | — |
+| `import` / `new-story` / `open-draft` | Create the draft once, or resume it. Its URL is stored immediately | Editor URL |
+| `import-settle` | Wait until the importer stops changing the draft | Stable DOM |
+| `set-title`, `set-cover` | Title; original image through Medium's own upload menu; alt text | Autosave, `data-image-id` |
+| `reformat` | Clear the body, paste it from the source in chunks, reload | Title, headings, code, lists, links, words and cover match the source |
+| `publish-dialog`, `schedule-dialog` | SEO fields, topics, date picker | Fields and picker show the requested values |
+| `verify-published` | Open the public page | URL with the draft's ID, H1, canonical |
+| `verify-scheduled` | Open the draft and the Scheduled tab | "Review scheduled story" and Medium's own `publishAt` |
+
+Rules:
+
+- A resumed draft that already matches the source is left untouched.
+- Up to 3 attempts, 2 body rewrites and 2 cover uploads. The same error twice in a row stops the run.
+- After the final Publish/Schedule click nothing is retried. The registry keeps `submitting` until the result is verified.
+- The browser runs in the requested timezone, because Medium's date picker uses the browser's.
+- Publish opens `/p/<id>/submission`. When that page stays blank (Medium's CDN sometimes serves its scripts without CORS headers), it is reloaded.
 
 ## Import flow (manual)
 
@@ -142,8 +215,9 @@ File: `%APPDATA%\medium-publisher\config.json` (Windows) or `~/.config/medium-pu
 
 | Key | Default | Purpose |
 |---|---|---|
-| `publishByDefault` | `false` | CLI import/publish without `--publish` |
-| `headless` | `false` | Browser visibility for publish commands |
+| `publishByDefault` | `false` | `import` without `--publish` |
+| `timezone` | `""` | Default for `--schedule-at`; empty = system |
+| `headless` | `false` | Keep `false`: Cloudflare blocks headless browsers |
 | `slowMo` | `0` | Debug delay ms |
 | `username` | `""` | Soft session validation hint |
 | `importTimeoutMs` | `120000` | Import preview wait |
@@ -159,23 +233,28 @@ packages/medium-publisher/src/
 ├── cli.ts
 ├── mcp-server.ts
 └── lib/medium/
-    ├── import-flow.ts      # Import page automation
-    ├── import-story.ts     # import CLI
-    ├── publish-from-devto.ts
-    ├── story-metadata.ts   # title, subtitle, tags, hero wait
-    ├── extract-story.ts
-    ├── fix-draft.ts
-    ├── auto-fix.ts
-    ├── devto-api.ts
-    ├── security-check.ts
-    ├── editor-utils.ts
+    ├── pipeline.ts           # stages, retries, timeout, report
+    ├── publish-from-devto.ts # source: DEV.to article
+    ├── new-story.ts          # source: local Markdown
+    ├── markdown.ts           # source → blocks, HTML, expected content
+    ├── schedule.ts           # timezone and date rules
+    ├── draft-store.ts        # draft registry and lock
+    ├── errors.ts             # error codes and retry policy
+    ├── editor-session.ts     # editor loading and autosave evidence
+    ├── draft-flow.ts         # import, new story, title
+    ├── cover-image.ts        # cover upload and alt text
+    ├── reformat.ts           # body rewrite and comparison
+    ├── publish-dialog.ts     # metadata, topics, date picker, final button
+    ├── verify.ts             # published / scheduled evidence, story lists
+    ├── list-stories.ts
+    ├── import-story.ts, extract-story.ts, fix-draft.ts  # manual tools
     ├── session.ts
     └── selectors.ts
 ```
 
 ## Artifacts
 
-Screenshots on success/failure: `%LOCALAPPDATA%\medium-publisher\artifacts\`
+Reports and screenshots: `%LOCALAPPDATA%\medium-publisher\artifacts\`. Draft registry: `%LOCALAPPDATA%\medium-publisher\drafts.json`
 
 ## Cursor skills
 

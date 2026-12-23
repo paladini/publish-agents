@@ -1,6 +1,7 @@
 import fs from 'node:fs';
-import { chromium, type Browser, type BrowserContext, type Page } from 'patchright';
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'patchright';
 import { loadConfig } from './config.js';
+import { waitPastChallenge } from './medium/editor-session.js';
 import { LOGIN_PATTERNS, MEDIUM_URLS } from './medium/selectors.js';
 import { artifactsDir, statePath } from './paths.js';
 import { SessionError } from './output.js';
@@ -10,6 +11,7 @@ export type BrowserOptions = {
   slowMo?: number;
   /** Require saved session; throw SessionError if missing */
   requireSession?: boolean;
+  contextOptions?: BrowserContextOptions;
 };
 
 export async function withBrowser<T>(
@@ -29,15 +31,16 @@ export async function withBrowser<T>(
 
   const browser = await chromium.launch({ headless, slowMo });
   const context = await browser.newContext(
-    fs.existsSync(stateFile) ? { storageState: stateFile } : {},
+    { ...options.contextOptions, ...(fs.existsSync(stateFile) ? { storageState: stateFile } : {}) },
   );
   const page = await context.newPage();
 
   try {
     return await fn({ browser, context, page });
   } finally {
-    await context.close();
-    await browser.close();
+    // A failed cleanup must not turn a finished publication into an error.
+    await context.close().catch(() => undefined);
+    await browser.close().catch(() => undefined);
   }
 }
 
@@ -49,6 +52,7 @@ export async function saveSession(context: BrowserContext): Promise<string> {
 
 export async function assertLoggedIn(page: Page, expectedUsername?: string): Promise<void> {
   await page.goto(MEDIUM_URLS.stories, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await waitPastChallenge(page);
   await page.waitForTimeout(1500);
 
   const url = page.url();

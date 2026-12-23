@@ -59,3 +59,25 @@ export const SELECTORS = {
     '[contenteditable="true"]',
   ],
 } as const;
+
+/** Story editor internals used by the publishing pipeline. */
+export const EDITOR = {
+  root: '.postArticle-content',
+  graf: '.postArticle-content .graf',
+  title: '[data-testid="editorTitleParagraph"]',
+  /** Regex source: label Medium renders inside the empty caret paragraph. */
+  placeholderText: '^(tell|write|type) your story[\\s.…]*$|^(start|begin) writing[\\s.…]*$',
+  inlineMenu: 'button[data-action="inline-menu"], [data-testid="editorAddButton"]',
+  inlineMenuImage: 'button[data-action="inline-menu-image"]',
+  altButton: 'button[data-action="alt"]',
+  altField: '.js-textAreaEditor',
+  overlaySave: 'button[data-action="overlay-submit"]',
+} as const;
+
+/** Publish dialog. */
+export const DIALOG = {
+  previewTitle: 'textarea[aria-label="Story preview title"]',
+  subtitle: 'textarea[aria-label="Story preview subtitle"]',
+  topicInput: 'input[placeholder*="topic" i]',
+  topicOption: '[role="option"]',
+} as const;

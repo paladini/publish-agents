@@ -101,7 +101,7 @@ export async function interactiveLogin(options: LoginOptions = {}): Promise<stri
   await handle.close();
 
   console.log(`Session saved: ${file}`);
-  console.log('Future import/publish commands use this file (headless Chromium).');
+  console.log('Future import/publish commands use this file (bundled Chromium).');
   return file;
 }
 
@@ -120,7 +120,7 @@ export async function checkSession(): Promise<{ ok: boolean; path: string; messa
       async ({ page }) => {
         await assertLoggedIn(page, loadConfig().username || undefined);
       },
-      { requireSession: true, headless: true },
+      { requireSession: true },
     );
     return { ok: true, path: file, message: 'Session valid' };
   } catch (err) {

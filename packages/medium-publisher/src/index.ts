@@ -20,12 +20,21 @@ export { openDraftStory, type OpenDraftOptions, type OpenDraftResult } from './l
 export {
   publishFromDevto,
   crosspostDevto,
-  normalizeMediumUrl,
   type PublishFromDevtoOptions,
-  type PublishFromDevtoResult,
-  type CrosspostDevtoOptions,
-  type CrosspostDevtoResult,
 } from './lib/medium/publish-from-devto.js';
+export {
+  compactReport,
+  exitCodeFor,
+  runPipeline,
+  type PipelineOptions,
+  type PublishMode,
+  type PublishReport,
+  type StorySource,
+} from './lib/medium/pipeline.js';
+export { listStories, type ListStoriesOptions, type ListStoriesResult } from './lib/medium/list-stories.js';
+export type { ListedStory, StoryKind } from './lib/medium/verify.js';
+export type { StoryMetadata } from './lib/medium/story-metadata.js';
+export { PublishError, type PublishStage } from './lib/medium/errors.js';
 export {
   checkSession,
   interactiveLogin,
